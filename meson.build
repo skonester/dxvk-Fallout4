@@ -1,4 +1,4 @@
-project('dxvk', ['c', 'cpp'], version : '2.7.1', meson_version : '>= 0.58', default_options : [ 'cpp_std=c++17', 'b_vscrt=static_from_buildtype', 'warning_level=2' ])
+project('dxvk', ['c', 'cpp'], version : '3.1.1', meson_version : '>= 0.58', default_options : [ 'cpp_std=c++17', 'b_vscrt=static_from_buildtype', 'warning_level=2' ])
 
 pkg = import('pkgconfig')
 cpu_family = target_machine.cpu_family()
@@ -8,6 +8,12 @@ fs = import('fs')
 cpp = meson.get_compiler('cpp')
 cc = meson.get_compiler('c')
 dxvk_is_msvc = cpp.get_argument_syntax() == 'msvc'
+
+# libdisplay-info's Windows fallback checks for MSVC, while clang-cl reports
+# itself as Clang to Meson. Provide the signed size type for that subproject.
+if platform == 'windows' and dxvk_is_msvc
+  add_global_arguments('-Dssize_t=intptr_t', language: 'c')
+endif
 dxvk_experimental_simd_args = []
 
 compiler_args = [
@@ -126,6 +132,7 @@ if platform == 'windows'
   lib_d3d11   = cpp.find_library('d3d11')
   lib_dxgi    = cpp.find_library('dxgi')
   lib_gdi32   = cpp.find_library('gdi32')
+  lib_version = cpp.find_library('version')
 
   if dxvk_is_msvc
     res_ext = '.res'

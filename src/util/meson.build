@@ -10,6 +10,7 @@ util_src = files([
   'util_shared_res.cpp',
   'util_sleep.cpp',
   'util_simd_perf.cpp',
+  'util_unmap.cpp',
 
   'thread.cpp',
 
@@ -26,6 +27,7 @@ util_src = files([
   'sha1/sha1_util.cpp',
 
   'sync/sync_recursive.cpp',
+  'sync/sync_scoped.cpp',
 ])
 
 util_link_libs = []

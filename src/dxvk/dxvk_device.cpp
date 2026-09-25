@@ -24,6 +24,7 @@ namespace dxvk {
     m_properties        (caps.getProperties()),
     m_perfHints         (getPerfHints()),
     m_objects           (this),
+    m_checkpoints       (this),
     m_submissionQueue   (this, queueCallback) {
 
     if (adapter->kmtLocal()) {
@@ -118,16 +119,6 @@ namespace dxvk {
     return m_features.extGraphicsPipelineLibrary.graphicsPipelineLibrary
         && m_properties.extGraphicsPipelineLibrary.graphicsPipelineLibraryIndependentInterpolationDecoration
         && m_options.enableGraphicsPipelineLibrary != Tristate::False;
-  }
-
-
-  bool DxvkDevice::canUsePipelineCacheControl() const {
-    // Don't bother with this unless the device also supports shader module
-    // identifiers, since decoding and hashing the shaders is slow otherwise
-    // and likely provides no benefit over linking pipeline libraries.
-    return m_features.vk13.pipelineCreationCacheControl
-        && m_features.extShaderModuleIdentifier.shaderModuleIdentifier
-        && m_options.enableGraphicsPipelineLibrary != Tristate::True;
   }
 
 
@@ -614,10 +605,15 @@ namespace dxvk {
     const Rc<Presenter>&            presenter,
     const Rc<DxvkLatencyTracker>&   tracker,
           uint64_t                  frameId,
+          uint32_t                  rectCount,
+    const VkRectLayerKHR*           rects,
           DxvkSubmitStatus*         status) {
     DxvkPresentInfo presentInfo = { };
     presentInfo.presenter = presenter;
     presentInfo.frameId = frameId;
+
+    for (uint32_t i = 0u; i < rectCount; i++)
+      presentInfo.rects.push_back(rects[i]);
 
     DxvkLatencyInfo latencyInfo;
     latencyInfo.tracker = tracker;
@@ -735,19 +731,12 @@ namespace dxvk {
                   || m_adapter->matchesDriver(VK_DRIVER_ID_MESA_V3DV)
                   || m_adapter->matchesDriver(VK_DRIVER_ID_BROADCOM_PROPRIETARY)
                   || m_adapter->matchesDriver(VK_DRIVER_ID_IMAGINATION_OPEN_SOURCE_MESA)
-                  || m_adapter->matchesDriver(VK_DRIVER_ID_IMAGINATION_PROPRIETARY);
+                  || m_adapter->matchesDriver(VK_DRIVER_ID_IMAGINATION_PROPRIETARY)
+                  || m_adapter->matchesDriver(VK_DRIVER_ID_MESA_KOSMICKRISP);
 
     applyTristate(tilerMode, m_options.tilerMode);
     hints.preferRenderPassOps = tilerMode;
     hints.preferCachedMemory = tilerMode;
-
-    // Honeykrisp does not have native support for secondary command buffers
-    // and would suffer from added CPU overhead, so be less aggressive.
-    // TODO: Enable ANV once mesa issue 12791 is resolved.
-    // RADV has issues on RDNA4 up to version 25.0.1.
-    hints.preferPrimaryCmdBufs = m_adapter->matchesDriver(VK_DRIVER_ID_MESA_HONEYKRISP)
-                              || m_adapter->matchesDriver(VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA)
-                              || m_adapter->matchesDriver(VK_DRIVER_ID_MESA_RADV, Version(), Version(25, 0, 2));
 
     // Compute-based mip generation has some potential for performance
     // regressions or driver issues. Just enable it on Nvidia and RADV
@@ -776,13 +765,11 @@ namespace dxvk {
     m_shaderOptions.minStorageBufferAlignment =
       m_properties.core.properties.limits.minStorageBufferOffsetAlignment;
 
-    if (m_features.core.features.shaderInt16 && m_features.vk12.shaderFloat16)
+    if (m_features.vk12.shaderFloat16)
       m_shaderOptions.flags.set(DxvkShaderCompileFlag::Supports16BitArithmetic);
 
-    // RADV currently does not emit great code with 16-bit sampler indices
-    if (m_features.core.features.shaderInt16 && m_features.vk11.storagePushConstant16
-     && !m_adapter->matchesDriver(VK_DRIVER_ID_MESA_RADV))
-      m_shaderOptions.flags.set(DxvkShaderCompileFlag::Supports16BitPushData);
+    if (m_features.vk11.storagePushConstant16 && m_features.vk12.storagePushConstant8)
+      m_shaderOptions.flags.set(DxvkShaderCompileFlag::SupportsSubDwordPushData);
 
     // Need to tag typed storage image loads with the format on some devices
     auto r32Features = getFormatFeatures(VK_FORMAT_R32_SFLOAT).optimal
@@ -807,6 +794,12 @@ namespace dxvk {
         DxvkShaderCompileFlag::LowerFtoI,
         DxvkShaderCompileFlag::LowerF32toF16);
     }
+
+    // On AMD, push constant BDA will not be worse than going through a descriptor
+    if (m_adapter->matchesDriver(VK_DRIVER_ID_MESA_RADV)
+     || m_adapter->matchesDriver(VK_DRIVER_ID_AMD_OPEN_SOURCE)
+     || m_adapter->matchesDriver(VK_DRIVER_ID_AMD_PROPRIETARY))
+      m_shaderOptions.flags.set(DxvkShaderCompileFlag::LowerInBoundsCbvToBda);
 
     // Converting unsigned integers to float should return an unsigned float,
     // but Nvidia drivers prior to 580 don't agree
@@ -881,6 +874,9 @@ namespace dxvk {
 
     if (m_features.khrShaderFloatControls2.shaderFloatControls2)
       m_shaderOptions.spirv.set(DxvkShaderSpirvFlag::SupportsFloatControls2);
+
+    if (canUseDescriptorHeap())
+      m_shaderOptions.spirv.set(DxvkShaderSpirvFlag::SupportsDescriptorHeap);
 
     // Set up resource indexing flags
     if (m_features.core.features.shaderUniformBufferArrayDynamicIndexing &&

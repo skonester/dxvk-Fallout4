@@ -13,6 +13,7 @@
 namespace dxvk {
   
   class DxvkDevice;
+  class DxvkCheckpointBuffer;
 
   /**
    * \brief Submission status
@@ -45,6 +46,7 @@ namespace dxvk {
   struct DxvkPresentInfo {
     Rc<Presenter>       presenter;
     uint64_t            frameId;
+    small_vector<VkRectLayerKHR, 4u> rects;
   };
 
 
@@ -195,6 +197,7 @@ namespace dxvk {
   private:
 
     DxvkDevice*                 m_device;
+    DxvkCheckpointBuffer*       m_checkpoints = nullptr;
     DxvkQueueCallback           m_callback;
 
     DxvkTimelineSemaphores      m_semaphores;

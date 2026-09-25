@@ -1,5 +1,13 @@
 # Fallout 4 Vulkan (DXVK)
 
+> **Experimental 3.1.1 branch:** `dxvk-3.1.1-experimental` merges upstream DXVK
+> 3.1.1 with this fork's Fallout 4 code. It also includes upstream's later AMD
+> proprietary-driver descriptor-heap fix. The pinned `dxbc-spirv` submodule
+> contains the ENB shader compiler fix from 3.1.1. The branch's Windows workflow
+> builds D3D11 and DXGI artifacts without publishing a release. Clone with
+> `git clone --recursive` (or run `git submodule update --init --recursive`).
+> The DLLs have been compiled locally but have not been tested in Fallout 4.
+
 This repository is a continuation of the **Fallout 4 Vulkan** project hosted on Nexus Mods, optimized for Windows native compilation. It provides a customized version of DXVK focusing on Direct3D 11 (`d3d11.dll`) and DXGI (`dxgi.dll`) built natively with Windows tools.
 
 ---

@@ -1,0 +1,59 @@
+name: DXVK 3.1.1 Windows build
+
+on:
+  push:
+    branches: [dxvk-3.1.1-experimental]
+
+permissions:
+  contents: read
+
+jobs:
+  build-d3d11-dxgi:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source and pinned dependencies
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install build tools
+        shell: pwsh
+        run: python -m pip install meson ninja
+
+      - name: Set up glslangValidator
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "glslangValidator.exe"
+          (Get-Location).Path | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Check the two priority fixes
+        shell: pwsh
+        run: |
+          git -C subprojects/dxbc-spirv merge-base --is-ancestor dcd27e1 HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Pinned dxbc-spirv is missing the ENB shader fix" }
+          $source = Get-Content src/dxvk/dxvk_device_info.cpp -Raw
+          if ($source -notmatch '(?s)bool enableDescriptorHeap\s*=([^;]+);') {
+            throw "Descriptor heap selection code was not found"
+          }
+          if ($Matches[1] -match 'VK_DRIVER_ID_AMD_PROPRIETARY') {
+            throw "AMD proprietary driver still enables descriptor heaps"
+          }
+
+      - name: Build native Windows D3D11 and DXGI
+        shell: pwsh
+        run: .\build_dx11.ps1
+
+      - name: Upload experimental DLLs
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxvk-fo4-3.1.1-windows-${{ github.sha }}
+          path: |
+            build_clang/src/d3d11/d3d11.dll
+            build_clang/src/dxgi/dxgi.dll
+          if-no-files-found: error
