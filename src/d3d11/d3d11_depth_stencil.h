@@ -29,6 +29,10 @@ namespace dxvk {
     void STDMETHODCALLTYPE GetDesc(
             D3D11_DEPTH_STENCIL_DESC* pDesc) final;
 
+    const D3D11_DEPTH_STENCIL_DESC& Desc() const {
+      return m_desc;
+    }
+
     DxvkDepthStencilState GetState() const {
       return m_state;
     }

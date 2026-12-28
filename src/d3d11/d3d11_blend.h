@@ -32,6 +32,10 @@ namespace dxvk {
     void STDMETHODCALLTYPE GetDesc1(
             D3D11_BLEND_DESC1* pDesc) final;
     
+    const D3D11_BLEND_DESC1& Desc() const {
+      return m_desc;
+    }
+
     DxvkMultisampleState GetMsState(uint32_t SampleMask) const {
       DxvkMultisampleState msState = m_msState;
       msState.setSampleMask(SampleMask);

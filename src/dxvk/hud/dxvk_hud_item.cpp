@@ -10,6 +10,8 @@
 #include <hud_graph_frag.h>
 #include <hud_graph_vert.h>
 
+#include <algorithm>
+#include <array>
 #include <iomanip>
 #include <version.h>
 
@@ -104,7 +106,7 @@ namespace dxvk::hud {
           HudRenderer&        renderer,
           HudPos              position) {
     position.y += 16;
-    renderer.drawText(16, position, 0xffffffffu, "DXVK " DXVK_VERSION);
+    renderer.drawText(16, position, 0xffffffffu, "Fallout 4 Vulkan " DXVK_VERSION);
 
     position.y += 8;
     return position;
@@ -805,6 +807,45 @@ namespace dxvk::hud {
       m_dispatchCount   = diffCounters.getCtr(DxvkStatCounter::CmdDispatchCalls);
       m_renderPassCount = diffCounters.getCtr(DxvkStatCounter::CmdRenderPassCount);
       m_barrierCount    = diffCounters.getCtr(DxvkStatCounter::CmdBarrierCount);
+      m_drawSkipped     = diffCounters.getCtr(DxvkStatCounter::CmdDrawCallsSkipped);
+      m_governorLimiterSleep = diffCounters.getCtr(DxvkStatCounter::GovernorLimiterSleepUs);
+      m_governorEarlySleep = diffCounters.getCtr(DxvkStatCounter::GovernorEarlySleepUs);
+
+      m_drawWindow[m_drawWindowIndex++ % PlateauWindow] = m_drawCount;
+      m_drawWindowCount = std::min(m_drawWindowCount + 1u, PlateauWindow);
+
+      std::array<uint64_t, PlateauWindow> sorted = m_drawWindow;
+      std::sort(sorted.begin(), sorted.begin() + m_drawWindowCount);
+
+      uint64_t sum = 0u;
+      for (uint32_t i = 0; i < m_drawWindowCount; i++)
+        sum += sorted[i];
+
+      m_drawMedian = sorted[m_drawWindowCount / 2u];
+      m_drawMean = sum / m_drawWindowCount;
+
+      uint64_t bestBucket = 0u;
+      uint32_t bestCount = 0u;
+      for (uint32_t i = 0; i < m_drawWindowCount; ) {
+        uint64_t bucket = (sorted[i] + 50u) / 100u;
+        uint32_t count = 1u;
+
+        while (i + count < m_drawWindowCount
+            && (sorted[i + count] + 50u) / 100u == bucket)
+          count += 1u;
+
+        if (count > bestCount) {
+          bestBucket = bucket;
+          bestCount = count;
+        }
+
+        i += count;
+      }
+
+      m_drawMode = bestBucket * 100u;
+      m_drawSpikePct = m_drawMedian
+        ? (100u * m_drawCount) / m_drawMedian
+        : 100u;
 
       m_lastUpdate = time;
     }
@@ -838,6 +879,29 @@ namespace dxvk::hud {
     position.y += 20;
     renderer.drawText(16, position, 0xffff8040, "Barriers:");
     renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu, str::format(m_barrierCount));
+
+    position.y += 20;
+    renderer.drawText(16, position, 0xffff8040, "Draw plateau:");
+    renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu,
+      str::format("med ", m_drawMedian, " avg ", m_drawMean));
+
+    position.y += 20;
+    renderer.drawText(16, position, 0xffff8040, "Draw mode:");
+    renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu,
+      str::format(m_drawMode, " (", m_drawSpikePct, "%)"));
+
+    if (m_governorLimiterSleep || m_governorEarlySleep) {
+      position.y += 20;
+      renderer.drawText(16, position, 0xff40d8ffu, "Governor sleep:");
+      renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu,
+        str::format(m_governorEarlySleep, " / ", m_governorLimiterSleep, " us"));
+    }
+
+    if (m_drawSkipped) {
+      position.y += 20;
+      renderer.drawText(16, position, 0xff40d8ffu, "Governor skip:");
+      renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu, str::format(m_drawSkipped));
+    }
     
     position.y += 8;
     return position;

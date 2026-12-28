@@ -401,6 +401,7 @@ namespace dxvk::hud {
    */
   class HudDrawCallStatsItem : public HudItem {
     constexpr static int64_t UpdateInterval = 500'000;
+    constexpr static uint32_t PlateauWindow = 31;
   public:
 
     HudDrawCallStatsItem(const Rc<DxvkDevice>& device);
@@ -424,9 +425,20 @@ namespace dxvk::hud {
 
     uint64_t          m_drawCallCount   = 0;
     uint64_t          m_drawCount       = 0;
+    uint64_t          m_drawSkipped     = 0;
     uint64_t          m_dispatchCount   = 0;
     uint64_t          m_renderPassCount = 0;
     uint64_t          m_barrierCount    = 0;
+    uint64_t          m_drawMedian      = 0;
+    uint64_t          m_drawMean        = 0;
+    uint64_t          m_drawMode        = 0;
+    uint64_t          m_drawSpikePct    = 100;
+    uint64_t          m_governorLimiterSleep = 0;
+    uint64_t          m_governorEarlySleep = 0;
+
+    std::array<uint64_t, PlateauWindow> m_drawWindow = {};
+    uint32_t          m_drawWindowIndex = 0;
+    uint32_t          m_drawWindowCount = 0;
 
     dxvk::high_resolution_clock::time_point m_lastUpdate
       = dxvk::high_resolution_clock::now();

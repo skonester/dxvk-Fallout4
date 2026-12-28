@@ -1,0 +1,4 @@
+build*/
+glslangValidator.exe
+__pycache__/
+subprojects/.wraplock

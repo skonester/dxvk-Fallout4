@@ -9,6 +9,12 @@ cpp = meson.get_compiler('cpp')
 cc = meson.get_compiler('c')
 dxvk_is_msvc = cpp.get_argument_syntax() == 'msvc'
 
+# libdisplay-info's Windows fallback checks for MSVC, while clang-cl reports
+# itself as Clang to Meson. Provide the signed size type for that subproject.
+if platform == 'windows' and dxvk_is_msvc
+  add_global_arguments('-Dssize_t=intptr_t', language: 'c')
+endif
+
 compiler_args = [
   '-msse',
   '-msse2',
@@ -184,7 +190,6 @@ def_spec_ext = '.def'
 
 glsl_compiler = find_program('glslang', 'glslangValidator')
 glsl_args = [
-  '--quiet',
   '--target-env', 'vulkan1.3',
   '--vn', '@BASENAME@',
   '--depfile', '@DEPFILE@',

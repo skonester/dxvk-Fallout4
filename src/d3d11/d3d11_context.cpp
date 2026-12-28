@@ -48,12 +48,28 @@ namespace dxvk {
       bufferUsage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 
     m_allocationCache = m_device->createAllocationCache(bufferUsage, memoryFlags);
+
+    const auto* options = m_parent->GetOptions();
+    if (options->drawPlateauMode && options->drawPlateauBaseline && options->drawPlateauSkipMaxVertices)
+      m_drawPlateauBudget = (options->drawPlateauBaseline * options->drawPlateauTargetPercent + 99u) / 100u;
   }
 
 
   template<typename ContextType>
   D3D11CommonContext<ContextType>::~D3D11CommonContext() {
 
+  }
+
+
+  template<typename ContextType>
+  void D3D11CommonContext<ContextType>::EndDrawGovernorFrame(
+          FrameGovernor*                    Governor,
+          uint64_t                          FrameId) {
+    if (Governor)
+      Governor->endFrame(FrameId, m_drawPlateauCount, m_drawPlateauSkipped);
+
+    m_frameGovernor = Governor;
+    ResetDrawPlateauGovernor();
   }
 
 
@@ -1039,6 +1055,9 @@ namespace dxvk {
     if (unlikely(!VertexCount))
       return;
 
+    if (ShouldSkipDrawForPlateau(VertexCount))
+      return;
+
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCount;
     draw.instanceCount = 1u;
@@ -1057,6 +1076,9 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     if (unlikely(!IndexCount))
+      return;
+
+    if (ShouldSkipDrawForPlateau(IndexCount))
       return;
 
     VkDrawIndexedIndirectCommand draw = { };
@@ -1081,6 +1103,10 @@ namespace dxvk {
     if (unlikely(!VertexCountPerInstance || !InstanceCount))
       return;
 
+    if (ShouldSkipDrawForPlateau(uint32_t(std::min<uint64_t>(
+          uint64_t(VertexCountPerInstance) * uint64_t(InstanceCount), UINT32_MAX))))
+      return;
+
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCountPerInstance;
     draw.instanceCount = InstanceCount;
@@ -1101,6 +1127,10 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     if (unlikely(!IndexCountPerInstance || !InstanceCount))
+      return;
+
+    if (ShouldSkipDrawForPlateau(uint32_t(std::min<uint64_t>(
+          uint64_t(IndexCountPerInstance) * uint64_t(InstanceCount), UINT32_MAX))))
       return;
 
     VkDrawIndexedIndirectCommand draw = { };
@@ -4861,6 +4891,89 @@ namespace dxvk {
     // to the DXVK context before the next draw or dispatch command.
     m_state.lazy.bindingsDirty.reset();
     m_state.lazy.shadersDirty = 0u;
+  }
+
+
+  template<typename ContextType>
+  void D3D11CommonContext<ContextType>::ResetDrawPlateauGovernor() {
+    m_drawPlateauCount = 0u;
+    m_drawPlateauSkipped = 0u;
+  }
+
+
+  template<typename ContextType>
+  bool D3D11CommonContext<ContextType>::ShouldSkipDrawForPlateau(
+          uint32_t                          VertexCount) {
+    m_drawPlateauCount += 1u;
+
+    const auto* options = m_parent->GetOptions();
+
+    if (m_frameGovernor) {
+      if (!IsDrawGovernorEligible())
+        return false;
+
+      if (options->governorMaxSkipsPerFrame && m_drawPlateauSkipped >= options->governorMaxSkipsPerFrame)
+        return false;
+
+      bool skip = m_frameGovernor->shouldShedDraw(m_drawPlateauCount, VertexCount);
+
+      if (skip) {
+        m_drawPlateauSkipped += 1u;
+        m_device->addStatCtr(DxvkStatCounter::CmdDrawCallsSkipped, 1u);
+      }
+
+      return skip;
+    }
+
+    if (!m_drawPlateauBudget)
+      return false;
+
+    bool skip = m_drawPlateauCount > m_drawPlateauBudget
+             && VertexCount <= options->drawPlateauSkipMaxVertices;
+
+    if (skip) {
+      m_drawPlateauSkipped += 1u;
+      m_device->addStatCtr(DxvkStatCounter::CmdDrawCallsSkipped, 1u);
+    }
+
+    return skip;
+  }
+
+
+  template<typename ContextType>
+  bool D3D11CommonContext<ContextType>::IsDrawGovernorEligible() const {
+    D3D11_PRIMITIVE_TOPOLOGY topology = m_state.ia.primitiveTopology;
+
+    if (topology != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST
+     && topology != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP)
+      return false;
+
+    if (m_state.om.dsv == nullptr)
+      return false;
+
+    if (m_state.om.dsState != nullptr) {
+      const auto& desc = m_state.om.dsState->Desc();
+
+      if (!desc.DepthEnable || desc.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ZERO)
+        return false;
+
+      if (desc.StencilEnable)
+        return false;
+    }
+
+    if (m_state.om.cbState != nullptr) {
+      const auto& desc = m_state.om.cbState->Desc();
+
+      if (desc.AlphaToCoverageEnable)
+        return false;
+
+      for (uint32_t i = 0; i < m_state.om.maxRtv; i++) {
+        if (desc.RenderTarget[i].BlendEnable || desc.RenderTarget[i].LogicOpEnable)
+          return false;
+      }
+    }
+
+    return true;
   }
 
 
