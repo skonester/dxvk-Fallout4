@@ -1,5 +1,9 @@
 # Operation Ultra
 
+> **Update:** AVX2 is now part of the default build. The separate SIMD build
+> (`DXVK_EXPERIMENTAL_SIMD`, `build_clang_simd`) and the `simd` HUD item no
+> longer exist, so mentions of them below are historical. See `AVX2.md`.
+
 This is the current, consolidated Operation Ultra document. It replaces the split planning/log notes in `ultra_realistic.md` and `ultra_measurements.md`.
 
 Operation Ultra is now a measured Fallout 4 performance effort for this DXVK branch, not a broad draw-call rewriting project.
@@ -102,7 +106,7 @@ Current active direction:
 Useful HUD line:
 
 ```ini
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
+dxvk.hud = fps,drawcalls
 ```
 
 For debugging zones:
@@ -159,7 +163,7 @@ Use this first for the 39 FPS to 44 FPS attempt:
 
 ```ini
 [Fallout4.exe]
-dxgi.maxFrameRate = 60
+dxvk.maxFrameRate = 60
 dxgi.maxFrameLatency = 1
 dxgi.syncInterval = 1
 
@@ -172,15 +176,10 @@ d3d11.governorSkipMaxVertices = 24
 d3d11.governorTargetPercent = 110
 d3d11.governorRecoveryFrames = 30
 
-d3d11.cachedDynamicResources = a
-d3d11.relaxedBarriers = True
 d3d11.maxTessFactor = 8
 d3d11.samplerLodBias = 0.0
 
-dxvk.useRawSsbo = True
-dxvk.numCompilerThreads = 0
-
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
+dxvk.hud = fps,drawcalls
 ```
 
 Tune in this order:
@@ -216,7 +215,7 @@ Use the same save, camera angle, weather, time of day, route, resolution, mod li
 Recommended HUD:
 
 ```ini
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
+dxvk.hud = fps,drawcalls
 ```
 
 For governor-specific visibility, keep `drawcalls` enabled. The draw-call HUD reports:

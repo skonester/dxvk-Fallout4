@@ -1,5 +1,9 @@
 # Governor Implementation State
 
+> **Update:** AVX2 is now part of the default build. The separate SIMD build
+> (`DXVK_EXPERIMENTAL_SIMD`, `build_clang_simd`) and the `simd` HUD item no
+> longer exist, so mentions of them below are historical. See `AVX2.md`.
+
 This is the consolidated current implementation state for the Fallout 4 DXVK D3D11 governor. It replaces the split planning notes in `implementation.md` and `implementationplan.md`.
 
 The old docs were useful for the landing path, but parts of them are now historical. This file reflects the current source tree.
@@ -297,7 +301,7 @@ Current first test:
 
 ```ini
 [Fallout4.exe]
-dxgi.maxFrameRate = 60
+dxvk.maxFrameRate = 60
 dxgi.maxFrameLatency = 1
 dxgi.syncInterval = 1
 
@@ -310,15 +314,10 @@ d3d11.governorSkipMaxVertices = 24
 d3d11.governorTargetPercent = 110
 d3d11.governorRecoveryFrames = 30
 
-d3d11.cachedDynamicResources = a
-d3d11.relaxedBarriers = True
 d3d11.maxTessFactor = 8
 d3d11.samplerLodBias = 0.0
 
-dxvk.useRawSsbo = True
-dxvk.numCompilerThreads = 0
-
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
+dxvk.hud = fps,drawcalls
 ```
 
 Tune order:

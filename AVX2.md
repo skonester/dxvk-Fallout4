@@ -1,89 +1,22 @@
-# AVX2 Experimental SIMD Status
+# AVX2 Status
 
-This document is the single current reference for AVX2/FMA work in this Fallout 4 DXVK branch. It combines the former `avx2hotpath.md` and `avx2stats.md` notes, plus the current SIMD counter implementation from the source tree.
+This document is the reference for AVX2/FMA work in this Fallout 4 DXVK branch.
 
-`simcounter.md` is not present in this checkout, so the counter section below is based on the implemented files:
+## Build
 
-- `src/util/util_simd_perf.h`
-- `src/util/util_simd_perf.cpp`
-- `src/dxvk/hud/dxvk_hud.cpp`
-- `src/dxvk/hud/dxvk_hud_item.cpp`
+AVX2 and FMA are on by default through the Meson option `dxvk_avx2`. The flags apply to all project code:
 
-## Current Reality
+- MSVC/clang-cl gets `/arch:AVX2` and `/clang:-mfma`.
+- GCC/Clang-style compilers get `-mavx2` and `-mfma`.
 
-The AVX2 path is an opt-in experimental build, not the default build.
+Set `DXVK_AVX2=0` before running `build_dx11.ps1`, or pass `-Ddxvk_avx2=false` to Meson, to build for CPUs without AVX2.
 
-Build it with:
-
-```powershell
-$env:DXVK_BUILD_DIR='build_clang_simd'
-$env:DXVK_EXPERIMENTAL_SIMD='1'
-powershell.exe -ExecutionPolicy Bypass -File .\build_dx11.ps1
-```
-
-The current SIMD build directory is:
-
-```text
-build_clang_simd
-```
-
-The expected test DLLs are:
-
-```text
-build_clang_simd\src\d3d11\d3d11.dll
-build_clang_simd\src\dxgi\dxgi.dll
-```
-
-The Meson option is:
-
-```text
-dxvk_experimental_simd=true
-```
-
-When enabled, Meson adds AVX2/FMA compiler flags and sets:
-
-```text
-DXVK_SIMD_PERF=1
-```
-
-That means the SIMD HUD item and SIMD cycle counters are compiled into the experimental build. In a normal non-SIMD build, `DXVK_SIMD_PERF` is `0`, and SIMD HUD/counter code is compiled out.
-
-## Build Wiring
-
-The build option is declared in `meson_options.txt`:
-
-```text
-option('dxvk_experimental_simd', type : 'boolean', value : false)
-```
-
-When enabled on x86 or x86_64:
-
-- MSVC/clang-cl gets `/arch:AVX2` and `/clang:-mfma` when supported.
-- GCC/Clang-style compilers get `-mavx2` and `-mfma` when supported.
-- Non-x86 targets are rejected for this experimental path.
-- If no AVX2 flags are supported, configuration errors out.
-
-The experimental SIMD build currently wires selected translation units as SIMD-enabled static libraries, including:
-
-- `src/util/util_matrix.cpp`
-- `src/spirv/spirv_compression.cpp`
-- `src/dxvk/dxvk_allocator.cpp`
-- `src/dxvk/dxvk_constant_state.cpp`
-- `src/dxvk/dxvk_descriptor_info.cpp`
-- `src/dxvk/dxvk_util.cpp`
-- `src/dxvk/dxvk_stats.cpp`
-- `src/dxvk/dxvk_shader_key.cpp`
-- `src/dxvk/dxvk_meta_clear.cpp`
-- `src/dxvk/dxvk_pipemanager.cpp`
-- `src/dxvk/dxvk_shader_builtin.cpp`
-
-The D3D11 target also receives the experimental SIMD compiler arguments when the option is enabled.
+Do not enable AVX2 for selected source files only. Inline functions such as `DxvkGraphicsPipelineStateInfo::hash()` return different values with and without AVX2, so files built with different flags could disagree about the hash of the same object.
 
 Several header-only helpers contain AVX2 code paths that activate when included from AVX2-enabled translation units:
 
 - `src/util/util_vector.h`
 - `src/util/util_string.h`
-- `src/util/util_lru.h`
 - `src/util/util_bit.h`
 - `src/dxvk/dxvk_hash.h`
 - `src/dxvk/dxvk_graphics.h`
@@ -95,7 +28,7 @@ Several header-only helpers contain AVX2 code paths that activate when included 
 
 File: `src/util/util_matrix.cpp`
 
-Status: implemented for the experimental SIMD build.
+Status: implemented.
 
 Implemented work:
 
@@ -109,7 +42,6 @@ Implemented work:
 - AVX2 transpose path
 - AVX2 determinant helper work
 - AVX2/FMA inverse path
-- SIMD counter zone: `MatrixOps`
 
 ### Vector Helpers
 
@@ -127,7 +59,7 @@ Implemented work:
 
 File: `src/spirv/spirv_compression.cpp`
 
-Status: implemented for the experimental SIMD build.
+Status: implemented.
 
 Implemented work:
 
@@ -135,20 +67,18 @@ Implemented work:
 - Parallel shift/mask operations for packed compressed data.
 - `_mm256_permutevar8x32_epi32` use where suitable.
 - Scalar fallback for unsupported builds and remainder cases.
-- SIMD counter zone: `SpirvDecompress`
 
 ### Image Data Packing
 
 File: `src/dxvk/dxvk_util.cpp`
 
-Status: implemented for the experimental SIMD build.
+Status: implemented.
 
 Implemented work:
 
 - `copyRowAVX2` copies 32-byte chunks with `_mm256_loadu_si256` and `_mm256_storeu_si256`.
 - Used by `packImageData` paths where row copying is suitable.
 - Scalar fallback handles tails and non-AVX2 builds.
-- SIMD counter zone: `ImagePacking`
 
 ### Hashing and Packed State Equality
 
@@ -175,7 +105,7 @@ Files:
 - `src/dxvk/dxvk_shader_builtin.cpp`
 - `src/dxvk/dxvk_shader_key.cpp`
 
-Status: implemented for the experimental SIMD build.
+Status: implemented.
 
 Implemented work:
 
@@ -183,7 +113,6 @@ Implemented work:
 - `emitFormatVector()` uses a branch-minimized active-lane path.
 - `DxvkShaderHash::eq()` uses `std::memcmp()` under AVX2 builds.
 - `DxvkShaderHash::hash()` packs metadata and shader hash data into 64-bit chunks before hashing.
-- SIMD counter zone: `ShaderOps`
 
 ### Pipeline Manager and Pipeline State Lookups
 
@@ -198,24 +127,21 @@ Status: implemented.
 Implemented work:
 
 - `DxvkGraphicsPipelineShaders::eq()` uses `std::memcmp()` under AVX2 builds.
-- `DxvkGraphicsPipelineShaders::hash()` loads the first four shader pointers with `_mm256_loadu_si256`, extracts shader cookies, and hashes packed cookie pairs.
+- `DxvkGraphicsPipelineShaders::hash()` is scalar on purpose. An earlier version packed two shader cookies into each 64-bit word, which kept the vertex shader out of the low hash bits. All pipelines that shared a pixel shader then used the same slot in the pipeline lookup cache.
 - Packed graphics and compute pipeline-state structs use AVX2 equality and hash batching.
 - `DxvkBlendMode::normalize()` has an AVX2 comparison helper for blend-state normalization.
 - Depth/stencil normalization remains scalar.
-- SIMD counter zone: `PipelineOps`
 
 ### Descriptor Update List Processing
 
 File: `src/dxvk/dxvk_descriptor_info.cpp`
 
-Status: implemented for the experimental SIMD build.
+Status: implemented.
 
 Implemented work:
 
 - `copy_nontemporal<32u>()` uses `_mm256_stream_si256`.
 - `clear_nontemporal()` uses AVX2 streaming zero stores for 32-byte chunks.
-- Descriptor copy/list paths are instrumented.
-- SIMD counter zone: `DescriptorOps`
 
 ### Memory Allocator Page Management
 
@@ -228,7 +154,6 @@ Implemented work:
 - AVX2 helper fills full 32-bit page-mask words eight at a time.
 - `getPageAllocationMask()` uses AVX2 stores where the mask layout is naturally vectorizable.
 - Free-list traversal, range merging, and pool allocation remain scalar because those paths mutate pointer/index structures.
-- SIMD counter zone: `MemoryOps`
 
 ### String Processing
 
@@ -241,20 +166,6 @@ Implemented work:
 - AVX2 `length()` fast paths for 1-byte and 2-byte strings.
 - AVX2 ASCII-to-wide expansion in `transcodeString()`.
 - Scalar fallback remains for unsupported encodings, tails, and non-AVX2 builds.
-- SIMD counter zone: `MiscOps`
-
-### LRU Cache Operations
-
-File: `src/util/util_lru.h`
-
-Status: implemented as a guarded recent-key fast path.
-
-Implemented work:
-
-- Four-entry recent-key hint cache for trivially copyable 64-bit keys.
-- `_mm256_cmpeq_epi64` checks repeated keys before falling back to the authoritative `std::unordered_map` and `std::list`.
-- Hint cache is updated on insert, touch, and remove to avoid stale iterators.
-- SIMD counter zone: `MiscOps`
 
 ### Implicit Resolve Tracking
 
@@ -267,7 +178,6 @@ Implemented work:
 - AVX2 age comparisons for resolve-view cleanup with `_mm256_cmpgt_epi64`.
 - Four tracking IDs are processed per vectorized chunk.
 - Scalar fallback handles tails and non-AVX2 builds.
-- SIMD counter zone: `MiscOps`
 
 ### Statistics Counter Operations
 
@@ -279,93 +189,12 @@ Implemented work:
 
 - AVX2 `diff()`, `merge()`, and `reset()` loops process four 64-bit counters per iteration.
 - Scalar tail loop handles category-count changes.
-- SIMD counter zone: `MiscOps`
-
-## SIMD Counter and HUD
-
-The SIMD counter layer is implemented in `src/util/util_simd_perf.h/.cpp`.
-
-It uses:
-
-- `__rdtsc()` for cycle timing.
-- Thread-local accumulation through `g_simdPerfLocal`.
-- Atomic global accumulation through `g_simdPerfGlobal`.
-- A flush cadence of 64 recorded scopes per thread-local accumulator.
-- `snapshotSimdPerf()` to gather and reset accumulated counters for HUD display.
-
-The counter macro is:
-
-```cpp
-DXVK_SIMD_PERF_SCOPE(ZoneName)
-```
-
-When `DXVK_SIMD_PERF=0`, the macro compiles to:
-
-```cpp
-((void)0)
-```
-
-Current counter zones:
-
-| Enum | HUD Label | Tracks |
-| --- | --- | --- |
-| `MatrixOps` | `Matrix` | Matrix/vector math helper work. |
-| `SpirvDecompress` | `SpirvDec` | SPIR-V compressed buffer decode work. |
-| `ImagePacking` | `ImagePack` | CPU-side image row packing/copy helpers. |
-| `DescriptorOps` | `Descriptor` | Descriptor copy, clear, and update-list helper work. |
-| `ShaderOps` | `Shader` | Shader key/hash/builtin/meta shader helper work. |
-| `PipelineOps` | `Pipeline` | Pipeline state hashing, equality, and normalization helpers. |
-| `MemoryOps` | `Memory` | Allocator page-mask helper work. |
-| `MiscOps` | `Misc` | Stats, string, LRU, and implicit resolve helper work. |
-
-The HUD item is registered only in experimental SIMD builds:
-
-```cpp
-#if DXVK_SIMD_PERF
-addItem<HudSimdPerfItem>("simd", ...)
-#endif
-```
-
-Current HUD defaults:
-
-- `simd_graph` defaults to `0`.
-- `simd_breakdown` defaults to `0`.
-
-So this shows only the compact total line:
-
-```ini
-dxvk.hud = simd
-```
-
-To show FPS, draw calls, and compact SIMD timing:
-
-```ini
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
-```
-
-To enable the graph:
-
-```ini
-dxvk.hud = fps,drawcalls,simd,simd_graph=1
-```
-
-To enable the per-zone breakdown:
-
-```ini
-dxvk.hud = fps,drawcalls,simd,simd_breakdown=1
-```
-
-To enable both:
-
-```ini
-dxvk.hud = fps,drawcalls,simd,simd_graph=1,simd_breakdown=1
-```
 
 ## Relationship to the D3D11 Governor
 
 The AVX2/SIMD work is separate from the D3D11 frame governor.
 
-The SIMD build still includes the governor options because it is built from the same source tree. Current governor options include:
+Current governor options include:
 
 ```ini
 d3d11.governorMode
@@ -393,7 +222,7 @@ Recommended active test config:
 
 ```ini
 [Fallout4.exe]
-dxgi.maxFrameRate = 60
+dxvk.maxFrameRate = 60
 dxgi.maxFrameLatency = 1
 dxgi.syncInterval = 1
 
@@ -406,13 +235,15 @@ d3d11.governorSkipMaxVertices = 24
 d3d11.governorTargetPercent = 110
 d3d11.governorRecoveryFrames = 30
 
-dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0
+dxvk.hud = fps,drawcalls
 ```
 
 The governor HUD is surfaced through the draw-call HUD item:
 
 - `Governor sleep:` shows early governor sleep and limiter sleep in microseconds.
 - `Governor skip:` shows skipped draw calls when shedding is active.
+
+The HUD also shows `AVX2: on` or `AVX2: off` for the build in use. `dxvk.showAvx2 = False` hides that line and does not change which code runs.
 
 ## Deferred or Not Implemented
 
@@ -449,23 +280,18 @@ Current rule: keep speculative SIMD work out of the draw submission path unless 
 - Use unaligned loads/stores unless alignment is guaranteed.
 - Avoid gathers in hot loops unless profiling proves they win.
 - Avoid adding memory copies, locks, resource scans, or extra synchronization to render-thread paths.
-- Instrument with `DXVK_SIMD_PERF_SCOPE(...)` only around the measured block.
-- Use the SIMD HUD to validate whether a code path actually fires during gameplay.
+- Hash values must differ in their low bits, since look-up tables index with them.
 
 ## Testing Strategy
 
-1. Build the regular clang profile.
-2. Build the experimental SIMD profile with `DXVK_EXPERIMENTAL_SIMD=1`.
-3. Test with the SIMD DLLs from `build_clang_simd`.
-4. Use `dxvk.hud = fps,drawcalls,simd,simd_graph=0,simd_breakdown=0` for compact testing.
-5. Enable `simd_breakdown=1` only when identifying active zones.
-6. Benchmark Fallout 4 with consistent saves, camera direction, weather, time of day, and settlement load.
-7. Compare frame-time lows and stutter, not only average FPS.
+1. Build with the default settings, and with `DXVK_AVX2=0` for comparison.
+2. Use `dxvk.hud = fps,drawcalls` in both runs.
+3. Benchmark Fallout 4 with consistent saves, camera direction, weather, time of day, and settlement load.
+4. Compare frame-time lows and stutter, not only average FPS.
 
 ## Current Next Steps
 
-1. Use the SIMD HUD in the Sim Settlements scene to confirm which zones are active.
-2. Keep the newer D3D11 governor separate from AVX2 experiments.
-3. Tune `d3d11.governorDrawBudget`, `d3d11.governorMaxSkipsPerFrame`, and `d3d11.governorSkipMaxVertices` for the 39 FPS settlement case.
-4. Preserve only SIMD changes that improve real frame-time consistency.
-5. Leave draw submission scalar unless future profiling proves a narrow AVX2 path is worth the risk.
+1. Keep the newer D3D11 governor separate from AVX2 experiments.
+2. Tune `d3d11.governorDrawBudget`, `d3d11.governorMaxSkipsPerFrame`, and `d3d11.governorSkipMaxVertices` for the 39 FPS settlement case.
+3. Preserve only SIMD changes that improve real frame-time consistency.
+4. Leave draw submission scalar unless future profiling proves a narrow AVX2 path is worth the risk.

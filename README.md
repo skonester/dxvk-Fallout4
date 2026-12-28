@@ -4,10 +4,13 @@
 > 3.2.1 with this fork's Fallout 4 code, plus three small upstream fixes made
 > after that release. Upstream replaced its frame rate limiter in 3.2, so the
 > frame governor now takes its timing from the new present-timing code. The
-> branch's Windows workflow builds D3D11 and DXGI artifacts without publishing a
-> release. Clone with
+> branch's Windows workflow builds this version and the legacy version, and
+> publishes both as a pre-release. Clone with
 > `git clone --recursive` (or run `git submodule update --init --recursive`).
-> The DLLs have been compiled locally but have not been tested in Fallout 4.
+> It has only been tested briefly in Fallout 4, on one PC with an RTX 3060.
+>
+> **AMD users: check [GPU Support](#gpu-support) first.** Many older AMD cards
+> need the separate legacy build on Windows.
 
 This repository is a continuation of the **Fallout 4 Vulkan** project hosted on Nexus Mods, optimized for Windows native compilation. It provides a customized version of DXVK focusing on Direct3D 11 (`d3d11.dll`) and DXGI (`dxgi.dll`) built natively with Windows tools.
 
@@ -15,14 +18,73 @@ This repository is a continuation of the **Fallout 4 Vulkan** project hosted on 
 
 ## Table of Contents
 
+* [GPU Support](#gpu-support)
 * [Build System & Requirements](#build-system--requirements)
 * [How to Build](#how-to-build)
 * [Manual Build Instructions](#manual-build-instructions)
 * [Performance Comparison (Windows vs. Linux / Proton)](#performance-comparison-windows-vs-linux--proton)
-* [Experimental SIMD / AVX2 Build](#experimental-simd--avx2-build)
+* [AVX2](#avx2)
 * [FO4FSRUpscaler Compatibility Patches](#fo4fsrupscaler-compatibility-patches)
 * [Frame Governor](#frame-governor)
 * [Optimized DXVK Configuration (`dxvk.conf`)](#optimized-dxvk-configuration-dxvkconf)
+
+---
+
+## GPU Support
+
+**Check this before you install, especially if you have an AMD card.** There are two builds, and both include this project's Fallout 4 features:
+
+* **Current build** (`dxvk-fo4.zip`): DXVK 3.2.1. Needs a recent graphics driver and a CPU with [AVX2](#avx2).
+* **Legacy build** (`dxvk-fo4-legacy.zip`): DXVK 2.6.2, for older graphics cards and CPUs. It has the frame governor, draw shedding, HUD counters and FO4FSRUpscaler patches, but not the AVX2 code.
+
+This table is for **Windows**:
+
+| Graphics card | Which build |
+| --- | --- |
+| AMD RX 7000 / RX 9000 | Current |
+| AMD RX 5000 / RX 6000 | **Legacy.** The current build usually starts, but can be very slow |
+| AMD RX 400 / RX 500 (Polaris) | **Legacy.** The current build does not work |
+| AMD RX Vega, Radeon VII, and Vega graphics built into Ryzen CPUs | **Legacy.** The current build does not work |
+| AMD R9 / R7 / HD 7000 and older | Run the check below. Legacy may work if the driver has Vulkan 1.3 |
+| NVIDIA RTX 20 series and newer | Current |
+| NVIDIA GTX 900 / 10 / 16 series | Current, with an up-to-date driver |
+| NVIDIA GTX 600 / 700 series (except the GTX 750 and 750 Ti) | Neither. Use the game's normal DirectX 11 |
+| Intel Arc and integrated graphics | Run the check below |
+
+So far, the current build has been tested on an RTX 3060, and the legacy build has been checked outside the game on an RTX 3060 and on the Vega graphics of a Ryzen CPU. The other rows are based on the DXVK release notes and driver requirements.
+
+### Why older AMD cards need their own build
+
+* **DXVK 2.7 dropped Polaris and Vega on Windows.** It requires the Vulkan extension `VK_KHR_maintenance5`, which AMD's Windows driver does not offer on those cards. That is why the legacy build uses 2.6.2 and not 2.7.1. See the [2.7 release notes](https://github.com/doitsujin/dxvk/releases/tag/v2.7).
+* **DXVK 3.0 raised the requirement to a driver with Vulkan 1.4 features.** The DXVK developers also say that RX 5000 and RX 6000 cards have severe performance problems with AMD's Windows driver, and that their owners should stay on DXVK 2.x. See the [3.0 release notes](https://github.com/doitsujin/dxvk/releases/tag/v3.0).
+* **DXVK 3.2 turned off a faster rendering path (descriptor heaps) on AMD's Windows driver** because of bugs. RX 7000 and RX 9000 cards still work, but can lose performance when the CPU is the bottleneck. You can try `dxvk.enableDescriptorHeap = True` in `dxvk.conf`; remove it if you get crashes or glitches.
+
+These limits come from AMD's Windows driver, not from the cards. On Linux, Polaris and Vega still work with newer DXVK versions when using Mesa 25.0 or newer.
+
+Older builds from this repository that are labelled 2.7.1 already need most of the newer driver features, so they do not help with older cards. Use the legacy build instead.
+
+### How to check your card
+
+Update your graphics driver first, then run this in PowerShell:
+
+```powershell
+vulkaninfo | Select-String "deviceName|apiVersion|maintenance[56] +="
+```
+
+Find your card's name in the list:
+
+* `maintenance5 = true` and `maintenance6 = true`: use the current build, unless you have an RX 5000 or RX 6000 card.
+* Those lines are missing, but `apiVersion` is 1.3 or higher: use the legacy build.
+* `apiVersion` is lower than 1.3: neither build works.
+
+If the game does not start, open `Fallout4_d3d11.log` in the game folder. If you need the legacy build, it shows a line like this:
+
+```
+Found device: AMD Radeon(TM) Graphics (AMD proprietary driver 2.0.233)
+  Skipping: Device does not support required feature 'khrLoadStoreOpNone' (extension: VK_KHR_load_store_op_none)
+```
+
+The source code of the legacy build is in the `dxvk-2.6.2-legacy` branch.
 
 ---
 
@@ -93,23 +155,23 @@ Using this Windows-native, Clang-compiled DXVK build for Fallout 4 can help in C
 
 ---
 
-## Experimental SIMD / AVX2 Build
+## AVX2
 
-This repository includes an optional experimental SIMD build path for selected DXVK hot paths. Enable it with:
+AVX2 is part of the normal build. There is no separate SIMD build anymore.
+
+**The DLLs need a CPU with AVX2 and FMA:** Intel Haswell (2013) or newer, or AMD Excavator / Zen or newer. The game will crash on startup with an older CPU. If your CPU is older, use the [legacy build](#gpu-support), or build this version with AVX2 turned off:
 
 ```powershell
-$env:DXVK_EXPERIMENTAL_SIMD = "1"
-$env:DXVK_BUILD_DIR = "build_clang_simd"
+$env:DXVK_AVX2 = "0"
+$env:DXVK_BUILD_DIR = "build_clang_noavx2"
 .\build_dx11.ps1
 ```
 
-The experimental build uses AVX2-capable compiler flags and compiles selected translation units with SIMD-specific code paths. It requires an AVX2-capable x86-64 CPU, such as Intel Haswell or newer, or AMD Excavator / Zen or newer.
-
 ### Why This Can Help Fallout 4 Draw Calls
 
-Fallout 4's heavy scenes are often limited by CPU-side rendering work rather than raw GPU shader throughput. Downtown Boston is a common stress case because the renderer has to process many visible objects, dynamic buffers, state changes, draw submissions, shadows, decals, and visibility results in a dense area. DXVK already helps by changing the D3D11 driver path; the SIMD build tries to shave overhead from repeated CPU-side helper work around that translation.
+Fallout 4's heavy scenes are often limited by CPU-side rendering work rather than raw GPU shader throughput. Downtown Boston is a common stress case because the renderer has to process many visible objects, dynamic buffers, state changes, draw submissions, shadows, decals, and visibility results in a dense area. DXVK already helps by changing the D3D11 driver path; the AVX2 code tries to shave overhead from repeated CPU-side helper work around that translation.
 
-The current experimental SIMD path targets small but frequently repeated operations, including:
+The AVX2 code targets small but frequently repeated operations, including:
 
 * Matrix and vector math used by rendering helpers.
 * SPIR-V decompression and shader-key/hash helpers.
@@ -117,12 +179,11 @@ The current experimental SIMD path targets small but frequently repeated operati
 * Statistics counter updates.
 * UTF/string helper scans used by utility paths.
 * Allocator page-mask fills used by memory/debug accounting paths.
-* LRU recent-key checks for trivially copyable 64-bit keys.
 * Blend-state normalization comparisons.
 
 These optimizations are not a replacement for engine fixes, precombines, shadow-distance tuning, or reducing script/mod load. They also do not reduce the number of draw calls the game submits. The goal is narrower: reduce some CPU cycles spent per repeated DXVK-side operation so frame pacing can improve when the game is already close to the CPU limit.
 
-Expected impact is workload-dependent. The best-case improvement is usually smoother minimum frame times in dense areas; the realistic worst case is no measurable change. Treat this as an experimental performance profile, not a guaranteed FPS multiplier.
+Expected impact is workload-dependent. The best-case improvement is usually smoother minimum frame times in dense areas; the realistic worst case is no measurable change. Do not expect a guaranteed FPS increase.
 
 ---
 
@@ -153,7 +214,7 @@ These landed as a small, honest back-and-forth as real driver behavior got teste
 
 * If you don't use FO4FSRUpscaler, none of this code path ever activates — it's dormant plumbing.
 * If you do, this is the difference between the upscaler working, degrading gracefully, or hard-crashing depending on your specific GPU driver's support for D3D↔Vulkan handle interop.
-* This is compatibility glue, not a performance feature on its own — the actual FPS/latency wins come from FSR itself (a separate plugin) plus the [Experimental SIMD build](#experimental-simd--avx2-build) and [optimized `dxvk.conf`](#optimized-dxvk-configuration-dxvkconf) above.
+* This is compatibility glue, not a performance feature on its own — the actual FPS/latency wins come from FSR itself (a separate plugin) plus the [AVX2 code paths](#avx2) and [optimized `dxvk.conf`](#optimized-dxvk-configuration-dxvkconf) above.
 
 ---
 
@@ -165,7 +226,7 @@ It lives entirely in `src/util/util_frame_governor.{h,cpp}` and hooks into the D
 
 ### Trick #1: Pacing (the safe one, on by default)
 
-Any frame limiter (like `dxgi.maxFrameRate = 60`) works by rendering your frame, then sleeping for whatever time is left before it's allowed to present. Normally that entire sleep happens in one lump, right at the end of the frame, right before the game is about to start building the *next* one.
+Any frame limiter (like `dxvk.maxFrameRate = 60`) works by rendering your frame, then sleeping for whatever time is left before it's allowed to present. Normally that entire sleep happens in one lump, right at the end of the frame, right before the game is about to start building the *next* one.
 
 Pacing (`d3d11.governorPacing`) steals a little of that same sleep and moves it to the *front* of the next frame instead — before the game has even started submitting draw calls for it. Net wait time is unchanged, so your FPS cap doesn't move, but the wait is spread out instead of dumped in one spot. Think of it like braking earlier and more gently for a red light instead of everything being fine until you slam the brakes right at the bumper. Same trip time, way less jolt. This is the part that's safe enough to leave on by default — it can't skip anything the game tries to draw, it just reshuffles when your CPU idles.
 
@@ -196,17 +257,18 @@ Pacing: yes, harmless, leave it on. Draw shedding: only if you're already CPU-bo
 
 ## Optimized DXVK Configuration (`dxvk.conf`)
 
-An optimized `dxvk.conf` configuration template is provided at the root and under `/conf`. Copy this file into the game directory containing your `Fallout4.exe` to enable the following performance presets:
+An optimized `dxvk.conf` configuration template is provided at `conf/dxvk.conf` and is included next to the DLLs in CI build downloads. Copy this file into the game directory containing your `Fallout4.exe` to enable the following performance presets:
 
-* **Frame Rate Limiter (`dxgi.maxFrameRate = 60`):** Limits frame presentation to 60 FPS. Essential for preventing engine/physics speed-up bugs in Fallout 4 and maintaining uniform frame times.
+* **Frame Rate Limiter (`dxvk.maxFrameRate = 60`):** Limits frame presentation to 60 FPS. Essential for preventing engine/physics speed-up bugs in Fallout 4 and maintaining uniform frame times.
 * **Low Input Latency (`dxgi.maxFrameLatency = 1`):** Limits the CPU flip queue to a single frame. Minimizes mouse latency and keeps gameplay highly responsive.
 * **VSync (`dxgi.syncInterval = 1`):** Synchronizes frames with the monitor refresh rate to completely eliminate screen tearing.
-* **Resource Caching (`d3d11.cachedDynamicResources = a`):** Caches dynamic Constant, Vertex, and Index buffers to significantly alleviate driver and CPU rendering bottlenecks.
-* **Relaxed Barriers (`d3d11.relaxedBarriers = True`):** Enables GPU pipeline overlap for optimized command execution.
-* **Async Shader Compilation (`dxvk.numCompilerThreads = 0`):** Instructs the compiler to utilize all available CPU threads for background shader compilation, avoiding stuttering when loading new graphics assets.
-* **HUD Overlay Configuration (`dxvk.hud = ...`):** Configures display overlay items. You can customize the experimental SIMD performance HUD components:
-  - `dxvk.hud = simd` shows the header text, the transparent sparkline graph, and the detailed zone breakdown.
-  - `dxvk.hud = simd,simd_graph=0` hides the sparkline graph, showing only the text stats.
-  - `dxvk.hud = simd,simd_breakdown=0` hides the detailed zone breakdown, showing only the header and the graph.
-  - `dxvk.hud = fps,simd` displays both the FPS counter and the SIMD performance item.
+* **HUD Overlay (`dxvk.hud = fps,drawcalls`):** Shows the frame rate, draw calls and frame governor counters. All standard DXVK HUD items work, such as `frametimes`, `compiler` and `gpuload`.
+* **AVX2 Status (`dxvk.showAvx2 = True`):** Shows `AVX2: on` or `AVX2: off` at the bottom of the HUD, depending on how the DLLs were built. Set it to `False` to hide the line. This does not turn AVX2 itself off; for that, see [AVX2](#avx2).
 
+If you are updating from an older version of this file, remove these settings:
+
+* `d3d11.relaxedBarriers`: skips GPU synchronization and can cause flickering or other visual glitches.
+* `d3d11.cachedDynamicResources`: meant for buggy applications, and can lower performance when the GPU is the bottleneck.
+* `dxvk.numCompilerThreads = 0`: this is already the default.
+* `simd`, `simd_graph` and `simd_breakdown` in `dxvk.hud`: this HUD item was removed.
+* `d3d11.apitraceMode` and `dxvk.useRawSsbo`: these have no effect in current versions.
