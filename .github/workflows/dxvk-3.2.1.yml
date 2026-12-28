@@ -47,7 +47,17 @@ jobs:
 
       - name: Build native Windows D3D11 and DXGI
         shell: pwsh
-        run: .\build_dx11.ps1
+        run: .\build_dx11.ps1 *>&1 | Tee-Object -FilePath build.log
+
+      - name: Show build errors on the run page
+        if: failure()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path build.log)) { exit 0 }
+          $lines = Get-Content build.log
+          $errors = @($lines | Select-String -Pattern 'error[: ]|FAILED|fatal|Could not|not found' | Select-Object -First 25 | ForEach-Object { $_.Line })
+          $text = (@("Image: $env:ImageOS $env:ImageVersion, $(clang-cl --version | Select-Object -First 1)") + $errors + '--- end of log ---' + @($lines | Select-Object -Last 15)) -join '%0A'
+          Write-Output "::error title=Build errors::$text"
 
       - name: Collect DLLs and config
         shell: pwsh
@@ -86,7 +96,17 @@ jobs:
 
     - name: Build
       shell: pwsh
-      run: .\build_dx11.ps1
+      run: .\build_dx11.ps1 *>&1 | Tee-Object -FilePath build.log
+
+    - name: Show build errors on the run page
+      if: failure()
+      shell: pwsh
+      run: |
+        if (-not (Test-Path build.log)) { exit 0 }
+        $lines = Get-Content build.log
+        $errors = @($lines | Select-String -Pattern 'error[: ]|FAILED|fatal|Could not|not found' | Select-Object -First 25 | ForEach-Object { $_.Line })
+        $text = (@("Image: $env:ImageOS $env:ImageVersion, $(clang-cl --version | Select-Object -First 1)") + $errors + '--- end of log ---' + @($lines | Select-Object -Last 15)) -join '%0A'
+        Write-Output "::error title=Build errors::$text"
 
     - name: Prepare artifacts
       shell: pwsh
