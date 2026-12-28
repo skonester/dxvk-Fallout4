@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.png" alt="DXVK - Fallout 4" width="800">
+</p>
+
 # Fallout 4 Vulkan (DXVK)
 
 > **Now based on DXVK 3.2.1:** this version merges upstream DXVK
