@@ -1,10 +1,10 @@
 # Fallout 4 Vulkan (DXVK)
 
-> **Experimental 3.2.1 branch:** `dxvk-3.2.1-experimental` merges upstream DXVK
+> **Now based on DXVK 3.2.1:** this version merges upstream DXVK
 > 3.2.1 with this fork's Fallout 4 code, plus three small upstream fixes made
 > after that release. Upstream replaced its frame rate limiter in 3.2, so the
 > frame governor now takes its timing from the new present-timing code. The
-> branch's Windows workflow builds this version and the legacy version, and
+> Windows workflow builds this version and the legacy version, and
 > publishes both as a pre-release. Clone with
 > `git clone --recursive` (or run `git submodule update --init --recursive`).
 > It has only been tested briefly in Fallout 4, on one PC with an RTX 3060.

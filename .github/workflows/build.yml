@@ -89,8 +89,8 @@ jobs:
         path: artifacts\*
         if-no-files-found: error
 
-  publish-draft-release:
-    name: Publish Draft Release
+  publish-prerelease:
+    name: Publish pre-release
     needs: [build, build-legacy]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -112,23 +112,24 @@ jobs:
 
     - name: Package release assets
       run: |
-        (cd release/current && zip -r ../../dxvk-fo4.zip x64)
-        (cd release/legacy && zip -r ../../dxvk-fo4-legacy.zip x64)
+        (cd release/current/x64 && zip ../../../dxvk-fo4.zip d3d11.dll dxgi.dll dxvk.conf)
+        (cd release/legacy/x64 && zip ../../../dxvk-fo4-legacy.zip d3d11.dll dxgi.dll dxvk.conf)
 
-    - name: Publish draft release
+    - name: Publish pre-release
       uses: softprops/action-gh-release@v2
       with:
-        tag_name: latest-build
-        name: "Latest build (master)"
+        tag_name: fo4-build-${{ github.run_number }}
+        name: "Build ${{ github.run_number }} (DXVK 3.2.1 and legacy 2.6.2)"
         target_commitish: ${{ github.sha }}
-        draft: true
+        prerelease: true
+        fail_on_unmatched_files: true
         body: |
-          Automated draft build from commit ${{ github.sha }} on `master`.
+          Automated build from `master`. Copy `d3d11.dll`, `dxgi.dll` and `dxvk.conf` into the folder that contains `Fallout4.exe`, and keep a backup of the old files.
 
           - `dxvk-fo4.zip` -- D3D11/DXGI DLLs and `dxvk.conf`. Requires a CPU with AVX2 (Intel Haswell, AMD Excavator/Zen or newer) and a recent Vulkan 1.4 driver.
           - `dxvk-fo4-legacy.zip` -- the same Fallout 4 features on DXVK 2.6.2, for AMD RX 400/500, Vega and RX 5000/6000 cards on Windows, and for CPUs without AVX2.
 
-          This draft is overwritten on every push to master. Review and publish manually when ready.
+          Not sure which one you need? See [GPU Support](https://github.com/${{ github.repository }}/blob/master/README.md#gpu-support).
         files: |
           dxvk-fo4.zip
           dxvk-fo4-legacy.zip
