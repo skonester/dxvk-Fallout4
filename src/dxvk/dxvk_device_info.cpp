@@ -36,14 +36,15 @@ namespace dxvk {
     HANDLE_EXT(extMultiDraw);                      \
     HANDLE_EXT(extNonSeamlessCubeMap);             \
     HANDLE_EXT(extPageableDeviceLocalMemory);      \
+    HANDLE_EXT(extPresentTiming);                  \
     HANDLE_EXT(extRobustness2);                    \
     HANDLE_EXT(extSampleLocations);                \
     HANDLE_EXT(extShaderModuleIdentifier);         \
     HANDLE_EXT(extShaderStencilExport);            \
-    HANDLE_EXT(extSwapchainColorSpace);            \
     HANDLE_EXT(extSwapchainMaintenance1);          \
     HANDLE_EXT(extTransformFeedback);              \
     HANDLE_EXT(extVertexAttributeDivisor);         \
+    HANDLE_EXT(khrCalibratedTimestamps);           \
     HANDLE_EXT(khrDeviceFault);                    \
     HANDLE_EXT(khrDynamicRenderingLocalRead);      \
     HANDLE_EXT(khrExternalMemoryWin32);            \
@@ -71,11 +72,14 @@ namespace dxvk {
     HANDLE_EXT(khrUnifiedImageLayouts);            \
     HANDLE_EXT(khrWin32KeyedMutex);                \
     HANDLE_EXT(amdBufferMarker);                   \
+    HANDLE_EXT(amdMixedAttachmentSamples);         \
     HANDLE_EXT(nvDeviceDiagnosticCheckpoints);     \
+    HANDLE_EXT(nvFramebufferMixedSamples);         \
     HANDLE_EXT(nvLowLatency2);                     \
     HANDLE_EXT(nvRawAccessChains);                 \
     HANDLE_EXT(nvxBinaryImport);                   \
-    HANDLE_EXT(nvxImageViewHandle);
+    HANDLE_EXT(nvxImageViewHandle);                \
+    HANDLE_EXT(intelDeviceInfo);
 
   #define EXTENSIONS_WITH_PROPERTIES               \
     HANDLE_EXT(extConservativeRasterization);      \
@@ -95,7 +99,8 @@ namespace dxvk {
     HANDLE_EXT(khrMaintenance6);                   \
     HANDLE_EXT(khrMaintenance7);                   \
     HANDLE_EXT(khrMaintenance9);                   \
-    HANDLE_EXT(khrMaintenance10);
+    HANDLE_EXT(khrMaintenance10);                  \
+    HANDLE_EXT(intelDeviceInfo);
 
 
   DxvkDeviceCapabilities::DxvkDeviceCapabilities(
@@ -356,18 +361,25 @@ namespace dxvk {
         extensions.erase(bIter);
     }
 
-    // HACK: Use mesh shader extension support to determine whether we're
-    // running on older (pre-Turing) Nvidia GPUs.
-    m_hasMeshShader = std::find_if(extensions.begin(), extensions.end(),
-      [] (const VkExtensionProperties& ext) {
-        return !std::strcmp(ext.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME);
-      }) != extensions.end();
+    for (const auto& ext : extensions) {
+      // HACK: Use mesh shader extension support to determine whether we're
+      // running on older (pre-Turing) Nvidia GPUs.
+      if (!std::strcmp(ext.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME))
+        m_hasMeshShader = true;
 
-    // HACK: Use fmask extension to detect pre-RDNA3 hardware.
-    m_hasFmask = std::find_if(extensions.begin(), extensions.end(),
-      [] (const VkExtensionProperties& ext) {
-        return !std::strcmp(ext.extensionName, VK_AMD_SHADER_FRAGMENT_MASK_EXTENSION_NAME);
-      }) != extensions.end();
+      // HACK: Use fmask extension to detect pre-RDNA3 hardware.
+      if (!std::strcmp(ext.extensionName, VK_AMD_SHADER_FRAGMENT_MASK_EXTENSION_NAME))
+        m_hasFmask = true;
+
+      // HACK: Use KHR_compute_shader_derivatives properties to detect Blackwell.
+      if (!std::strcmp(ext.extensionName, VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME)) {
+        VkPhysicalDeviceComputeShaderDerivativesPropertiesKHR derivativeProperties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_PROPERTIES_KHR };
+        VkPhysicalDeviceProperties2 properties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &derivativeProperties };
+        vk->vkGetPhysicalDeviceProperties2(adapter, &properties);
+
+        m_hasMeshShaderDerivatives = derivativeProperties.meshAndTaskShaderDerivatives;
+      }
+    }
 
     // Use the supported spec version as a way to indicate extension support.
     // We may ignore certain extensions if the spec version is too old.
@@ -500,8 +512,13 @@ namespace dxvk {
                                || m_properties.vk12.driverID == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA;
 
       // Heap regresses performance on the initial NV driver releases.
-      if (m_properties.vk12.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY)
-        enableDescriptorHeap = m_properties.driverVersion >= Version(595u, 84u, 0u);
+      // There's also a seemingly Blackwell-specific issue that triggers
+      // with heap and Steam's shader pre-caching.
+      // TODO Re-enable on Blackwell once fixed drivers are available.
+      if (m_properties.vk12.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY) {
+        enableDescriptorHeap = m_properties.driverVersion >= Version(595u, 84u, 0u)
+          && !m_hasMeshShaderDerivatives;
+      }
 
       applyTristate(enableDescriptorHeap, instance.options().enableDescriptorHeap);
 
@@ -552,7 +569,10 @@ namespace dxvk {
     }
 
     // Reflex is broken on 32-bit
-    if (env::is32BitHostPlatform())
+    bool enableReflex = !env::is32BitHostPlatform();
+    applyTristate(enableReflex, instance.options().enableNvLowLatency2);
+
+    if (!enableReflex)
       m_featuresSupported.nvLowLatency2 = VK_FALSE;
 
     // EXT_multi_draw is broken on proprietary qcom on some devices
@@ -600,14 +620,40 @@ namespace dxvk {
     if (!instance.options().enableNvRawAccessChains)
       m_featuresSupported.nvRawAccessChains.shaderRawAccessChains = VK_FALSE;
 
+    // If a device magically supports both the AMD and Nvidia extensions for
+    // mixed attachment samples, prefer the Nvidia one since that matches the
+    // desired behaviour. The AMD extension is more of a crutch here.
+    if (m_featuresSupported.nvFramebufferMixedSamples)
+      m_featuresSupported.amdMixedAttachmentSamples = VK_FALSE;
+
+    // Disable somewhat broken present_id2 on older Nvidia drivers.
+    if (m_properties.vk12.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY
+     && m_properties.driverVersion < Version(595u, 0u, 0u))
+      m_featuresSupported.khrPresentId2.presentId2 = VK_FALSE;
+
+    // Disable present timing if the corresponding option is turned off.
+    if (!instance.options().enablePresentTiming)
+      m_featuresSupported.extPresentTiming.presentTiming = VK_FALSE;
+
     // Ensure we only enable one of present_id or present_id_2. Prefer the
-    // older versions of the present_id/wait extensions since the newer ones
-    // cause issues with external layers and apparently some Wayland setups
-    // on Mesa for unknown reasons.
-    if (m_featuresSupported.khrPresentId.presentId)
+    // older versions of these extensions if we don't have present timing
+    // support since the newer ones are causing issues in some environments.
+    if (m_featuresSupported.khrPresentId2.presentId2
+     && m_featuresSupported.extPresentTiming.presentTiming)
+      m_featuresSupported.khrPresentId.presentId = VK_FALSE;
+    else if (m_featuresSupported.khrPresentId.presentId)
       m_featuresSupported.khrPresentId2.presentId2 = VK_FALSE;
 
     // Sanitize features with other feature dependencies
+    if (!m_featuresSupported.khrCalibratedTimestamps
+     || !m_featuresSupported.khrPresentId2.presentId2)
+      m_featuresSupported.extPresentTiming.presentTiming = VK_FALSE;
+
+    if (!m_featuresSupported.extPresentTiming.presentTiming) {
+      m_featuresSupported.extPresentTiming.presentAtAbsoluteTime = VK_FALSE;
+      m_featuresSupported.extPresentTiming.presentAtRelativeTime = VK_FALSE;
+    }
+
     if (!m_featuresSupported.khrPresentId2.presentId2)
       m_featuresSupported.khrPresentWait2.presentWait2 = VK_FALSE;
 
@@ -983,6 +1029,11 @@ namespace dxvk {
       /* Enables more dynamic driver-side memory management */
       ENABLE_EXT_FEATURE(extPageableDeviceLocalMemory, pageableDeviceLocalMemory, false),
 
+      /* Present timing features, try to enable everything */
+      ENABLE_EXT_FEATURE(extPresentTiming, presentTiming, false),
+      ENABLE_EXT_FEATURE(extPresentTiming, presentAtAbsoluteTime, false),
+      ENABLE_EXT_FEATURE(extPresentTiming, presentAtRelativeTime, false),
+
       /* Robustness, all features effectively required for correctness */
       ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, true),
       ENABLE_EXT_FEATURE(extRobustness2, robustImageAccess2, false),
@@ -997,9 +1048,6 @@ namespace dxvk {
       /* Stencil export, used both internally and in client APIs */
       ENABLE_EXT(extShaderStencilExport, false),
 
-      /* HDR color space support */
-      ENABLE_EXT(extSwapchainColorSpace, false),
-
       /* Swapchain maintenance, used to implement proper synchronization
        * and dynamic present modes to avoid swapchain recreation */
       ENABLE_EXT_FEATURE(extSwapchainMaintenance1, swapchainMaintenance1, false),
@@ -1011,6 +1059,9 @@ namespace dxvk {
       /* Vertex attribute divisor, used by client APIs */
       ENABLE_EXT_FEATURE(extVertexAttributeDivisor, vertexAttributeInstanceRateDivisor, false),
       ENABLE_EXT_FEATURE(extVertexAttributeDivisor, vertexAttributeInstanceRateZeroDivisor, false),
+
+      /* Required for present_timing */
+      ENABLE_EXT(khrCalibratedTimestamps, false),
 
       /* Hang debugging */
       ENABLE_EXT_FEATURE(khrDeviceFault, deviceFault, false),
@@ -1076,8 +1127,14 @@ namespace dxvk {
       /* Hang debugging on AMD */
       ENABLE_EXT(amdBufferMarker, false),
 
+      /* Not-so-great target-independent raster on AMD */
+      ENABLE_EXT(amdMixedAttachmentSamples, false),
+
       /* Hang debugging on Nvidia */
       ENABLE_EXT(nvDeviceDiagnosticCheckpoints, false),
+
+      /* Target-independent raster on Nvidia */
+      ENABLE_EXT(nvFramebufferMixedSamples, false),
 
       /* Reflex support */
       ENABLE_EXT(nvLowLatency2, false),
@@ -1088,6 +1145,9 @@ namespace dxvk {
       /* CUDA interop extensions */
       ENABLE_EXT(nvxBinaryImport, false),
       ENABLE_EXT(nvxImageViewHandle, false),
+
+      /* Intel device info, used to detect the GPU architecture generation */
+      ENABLE_EXT(intelDeviceInfo, false),
     }};
 
     #undef ENABLE_FEATURE

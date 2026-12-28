@@ -43,6 +43,7 @@ namespace dxvk {
     this->governorSkipMaxVertices = uint32_t(std::max(config.getOption<int32_t>("d3d11.governorSkipMaxVertices", 64), 0));
     this->governorRecoveryFrames = uint32_t(std::max(config.getOption<int32_t>("d3d11.governorRecoveryFrames", 30), 0));
     this->disableDirectImageMapping = config.getOption<bool>("d3d11.disableDirectImageMapping", false);
+    this->ignoreExplicitFlush   = config.getOption<bool>("d3d11.ignoreExplicitFlush", false);
 
     this->governorDrawBudget = uint32_t(std::max(config.getOption<int32_t>("d3d11.govenorDrawBudget", int32_t(this->governorDrawBudget)), 0));
     this->governorDrawBudget = uint32_t(std::max(config.getOption<int32_t>("d3d11,govenorDrawBudget", int32_t(this->governorDrawBudget)), 0));

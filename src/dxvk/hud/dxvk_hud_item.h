@@ -9,6 +9,7 @@
 #include "../../util/util_simd_perf.h"
 
 #include "../dxvk_gpu_query.h"
+#include "../dxvk_presenter.h"
 
 #include "dxvk_hud_renderer.h"
 
@@ -31,6 +32,7 @@ namespace dxvk::hud {
      * \param [in] time Current time
      */
     virtual void update(
+            Presenter&                              presenter,
             dxvk::high_resolution_clock::time_point time);
 
     /**
@@ -69,7 +71,7 @@ namespace dxvk::hud {
      * \brief Updates the HUD
      * Updates all enabled HUD items.
      */
-    void update();
+    void update(Presenter&     presenter);
 
     /**
      * \brief Renders the HUD
@@ -225,7 +227,9 @@ namespace dxvk::hud {
 
     ~HudFpsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -236,7 +240,8 @@ namespace dxvk::hud {
 
   private:
 
-    uint32_t                                m_frameCount = 0;
+    PresenterTimingFeedback                 m_lastFeedback = {};
+
     dxvk::high_resolution_clock::time_point m_lastUpdate
       = dxvk::high_resolution_clock::now();
 
@@ -361,7 +366,9 @@ namespace dxvk::hud {
 
     ~HudSubmissionStatsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -403,7 +410,9 @@ namespace dxvk::hud {
 
     ~HudDrawCallStatsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -452,7 +461,9 @@ namespace dxvk::hud {
 
     ~HudPipelineStatsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -483,7 +494,9 @@ namespace dxvk::hud {
 
     ~HudDescriptorStatsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -526,7 +539,9 @@ namespace dxvk::hud {
 
     ~HudMemoryStatsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -557,7 +572,9 @@ namespace dxvk::hud {
 
     ~HudMemoryDetailsItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -640,7 +657,9 @@ namespace dxvk::hud {
 
     ~HudCsThreadItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -686,7 +705,9 @@ namespace dxvk::hud {
 
     ~HudGpuLoadItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -721,7 +742,9 @@ namespace dxvk::hud {
 
     ~HudCompilerActivityItem();
 
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -749,22 +772,16 @@ namespace dxvk::hud {
   };
 
 
-  /**
-   * \brief Frame latency item
-   */
   class HudLatencyItem : public HudItem {
     constexpr static int64_t UpdateInterval = 500'000;
-
-    constexpr static uint32_t MaxInvalidUpdates = 20u;
   public:
 
     HudLatencyItem();
-
     ~HudLatencyItem();
 
-    void accumulateStats(const DxvkLatencyStats& stats);
-
-    void update(dxvk::high_resolution_clock::time_point time);
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time);
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
@@ -775,18 +792,13 @@ namespace dxvk::hud {
 
   private:
 
-    sync::Spinlock      m_mutex;
-
-    DxvkLatencyStats    m_accumStats = { };
-    uint32_t            m_accumFrames = 0u;
-
-    uint32_t            m_invalidUpdates = MaxInvalidUpdates;
-
-    std::string         m_latencyString;
-    std::string         m_sleepString;
-
     dxvk::high_resolution_clock::time_point m_lastUpdate
       = dxvk::high_resolution_clock::now();
+
+    std::string m_sleep;
+    std::string m_latency;
+
+    PresenterLatencyInfo m_stats = {};
 
   };
 

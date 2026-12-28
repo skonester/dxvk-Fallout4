@@ -1,8 +1,8 @@
-name: DXVK 3.1.1 Windows build
+name: DXVK 3.2.1 Windows build
 
 on:
   push:
-    branches: [dxvk-3.1.1-experimental]
+    branches: [dxvk-3.2.1-experimental]
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
       - name: Upload experimental DLLs
         uses: actions/upload-artifact@v4
         with:
-          name: dxvk-fo4-3.1.1-windows-${{ github.sha }}
+          name: dxvk-fo4-3.2.1-windows-${{ github.sha }}
           path: |
             build_clang/src/d3d11/d3d11.dll
             build_clang/src/dxgi/dxgi.dll

@@ -1,10 +1,11 @@
 # Fallout 4 Vulkan (DXVK)
 
-> **Experimental 3.1.1 branch:** `dxvk-3.1.1-experimental` merges upstream DXVK
-> 3.1.1 with this fork's Fallout 4 code. It also includes upstream's later AMD
-> proprietary-driver descriptor-heap fix. The pinned `dxbc-spirv` submodule
-> contains the ENB shader compiler fix from 3.1.1. The branch's Windows workflow
-> builds D3D11 and DXGI artifacts without publishing a release. Clone with
+> **Experimental 3.2.1 branch:** `dxvk-3.2.1-experimental` merges upstream DXVK
+> 3.2.1 with this fork's Fallout 4 code, plus three small upstream fixes made
+> after that release. Upstream replaced its frame rate limiter in 3.2, so the
+> frame governor now takes its timing from the new present-timing code. The
+> branch's Windows workflow builds D3D11 and DXGI artifacts without publishing a
+> release. Clone with
 > `git clone --recursive` (or run `git submodule update --init --recursive`).
 > The DLLs have been compiled locally but have not been tested in Fallout 4.
 

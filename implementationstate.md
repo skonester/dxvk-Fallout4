@@ -27,17 +27,16 @@ Implemented.
 
 Files:
 
-- `src/util/util_fps_limiter.h`
-- `src/util/util_fps_limiter.cpp`
+- `src/dxvk/dxvk_presenter.h`
 - `src/dxvk/dxvk_presenter.cpp`
 
 Current behavior:
 
-- `FpsLimiter::delayWithStats()` returns the limiter sleep duration.
-- Existing `delay()` behavior is preserved by calling the stats-capable path.
-- Presenter code records limiter sleep in both relevant paths:
-  - non-present-wait path in `Presenter::signalFrame`,
-  - present-wait frame thread path in `Presenter::runFrameThread`.
+- Upstream DXVK 3.2 removed `FpsLimiter`. The presenter now computes a target
+  time for each frame and the frame thread waits for it in
+  `Presenter::waitUntilFrameTargetTime()`.
+- That function measures the wait and is the only place limiter sleep is recorded.
+- Frames that are already past their target time do not sleep and report nothing.
 - Limiter sleep is reported to the frame governor when attached.
 - Limiter sleep is accumulated in `DxvkStatCounter::GovernorLimiterSleepUs`.
 
