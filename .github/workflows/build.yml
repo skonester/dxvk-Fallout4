@@ -1,0 +1,49 @@
+name: Legacy build
+
+on:
+  push:
+    branches: [dxvk-2.6.2-legacy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-legacy:
+    name: Legacy D3D11/DXGI (DXVK 2.6.2, older GPUs and CPUs)
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+        fetch-depth: 0
+
+    - name: Setup glslangValidator
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "glslangValidator.exe"
+        Write-Output "$pwd" | Out-File -FilePath "${Env:GITHUB_PATH}" -Append
+
+    - name: Setup Meson
+      shell: pwsh
+      run: pip install meson ninja
+
+    - name: Build
+      shell: pwsh
+      run: .\build_dx11.ps1
+
+    - name: Prepare artifacts
+      shell: pwsh
+      run: |
+        mkdir artifacts\x64
+        Get-ChildItem -Path build_clang\src -Include *.dll,*.pdb -Recurse | Copy-Item -Destination (Join-Path -Path (pwd) -ChildPath artifacts\x64)
+        Copy-Item -Path conf\dxvk.conf -Destination artifacts\x64
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: dxvk-fo4-legacy-${{ github.sha }}
+        path: artifacts\*
+        if-no-files-found: error
