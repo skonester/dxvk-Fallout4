@@ -5,7 +5,6 @@
 #include <ir/passes/ir_pass_scalarize.h>
 
 #include "dxvk_shader_builtin.h"
-#include "../util/util_simd_perf.h"
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -525,7 +524,6 @@ namespace dxvk {
       ir::BasicType(type.getBaseType(), 4u));
 
 #if defined(__AVX2__)
-    DXVK_SIMD_PERF_SCOPE(ShaderOps);
     alignas(16) ir::SsaDef extracted[4];
     alignas(16) ir::SsaDef zero[4];
 

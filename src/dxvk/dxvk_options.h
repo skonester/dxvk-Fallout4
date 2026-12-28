@@ -42,6 +42,10 @@ namespace dxvk {
     /// HUD elements
     std::string hud;
 
+    /// Whether to show the AVX2 build status in the HUD.
+    /// Does not affect whether AVX2 code is used.
+    bool showAvx2 = true;
+
     /// Forces swap chain into MAILBOX (if true)
     /// or FIFO_RELAXED (if false) present mode
     Tristate tearFree = Tristate::Auto;

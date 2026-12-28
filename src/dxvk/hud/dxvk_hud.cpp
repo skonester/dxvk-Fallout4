@@ -28,11 +28,12 @@ namespace dxvk::hud {
     addItem<HudCsThreadItem>("cs", -1, device);
     addItem<HudGpuLoadItem>("gpuload", -1, device);
     addItem<HudCompilerActivityItem>("compiler", -1, device);
-#if DXVK_SIMD_PERF
-    addItem<HudSimdPerfItem>("simd", -1, device, &m_renderer,
-      m_hudItems.getOption<float>("simd_graph", 0.0f) != 0.0f,
-      m_hudItems.getOption<float>("simd_breakdown", 0.0f) != 0.0f);
-#endif
+
+    // Only extend a HUD that is already visible
+    if (device->config().showAvx2 && !m_hudItems.empty()) {
+      m_hudItems.enable("avx2");
+      addItem<HudAvx2Item>("avx2", -1);
+    }
   }
 
 

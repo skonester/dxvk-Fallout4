@@ -192,8 +192,9 @@ $mesonOptions = @(
     "-Db_vscrt=mt"
 )
 
-if ($env:DXVK_EXPERIMENTAL_SIMD -eq "1") {
-    $mesonOptions += "-Ddxvk_experimental_simd=true"
+# AVX2 is on by default. Set DXVK_AVX2=0 to build for older CPUs.
+if ($env:DXVK_AVX2 -eq "0") {
+    $mesonOptions += "-Ddxvk_avx2=false"
 }
 
 Write-Host "Locating Visual Studio C++ build environment..." -ForegroundColor Cyan

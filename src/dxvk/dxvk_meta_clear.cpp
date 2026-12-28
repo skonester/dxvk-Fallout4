@@ -1,7 +1,6 @@
 #include "dxvk_shader_builtin.h"
 #include "dxvk_meta_clear.h"
 #include "dxvk_device.h"
-#include "../util/util_simd_perf.h"
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -39,7 +38,6 @@ namespace dxvk {
 
   VkExtent3D DxvkMetaClearObjects::determineWorkgroupSize(const DxvkMetaClear::Key& key) const {
 #if defined(__AVX2__)
-    DXVK_SIMD_PERF_SCOPE(ShaderOps);
     const __m256i candidates = _mm256_setr_epi32(
       VK_IMAGE_VIEW_TYPE_1D,
       VK_IMAGE_VIEW_TYPE_1D_ARRAY,

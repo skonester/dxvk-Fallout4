@@ -10,9 +10,6 @@
 #include <hud_graph_frag.h>
 #include <hud_graph_vert.h>
 
-#if DXVK_SIMD_PERF
-#include <hud_simd_graph_frag.h>
-#endif
 
 #include "../../util/util_string.h"
 
@@ -113,6 +110,27 @@ namespace dxvk::hud {
           HudPos              position) {
     position.y += 16;
     renderer.drawText(16, position, 0xffffffffu, "Fallout 4 Vulkan " DXVK_VERSION);
+
+    position.y += 8;
+    return position;
+  }
+
+
+  HudPos HudAvx2Item::render(
+    const Rc<DxvkCommandList>&ctx,
+    const HudPipelineKey&     key,
+    const HudOptions&         options,
+          HudRenderer&        renderer,
+          HudPos              position) {
+#ifdef __AVX2__
+    constexpr const char* status = "on";
+#else
+    constexpr const char* status = "off";
+#endif
+
+    position.y += 16;
+    renderer.drawText(16, position, 0xff40d8ffu, "AVX2:");
+    renderer.drawText(16, { position.x + 192, position.y }, 0xffffffffu, status);
 
     position.y += 8;
     return position;
@@ -1539,216 +1557,5 @@ namespace dxvk::hud {
     return position;
   }
 
-#if DXVK_SIMD_PERF
-  HudSimdPerfItem::HudSimdPerfItem(
-    const Rc<DxvkDevice>&     device,
-          HudRenderer*        renderer,
-          bool                showGraph,
-          bool                showBreakdown)
-  : m_device(device),
-    m_showGraph(showGraph),
-    m_showBreakdown(showBreakdown) {
-    m_ticksToMicroseconds = 1'000'000.0 / double(calibrateRdtscFrequency());
-  }
-
-  HudSimdPerfItem::~HudSimdPerfItem() {
-    auto vk = m_device->vkd();
-
-    for (const auto& p : m_gfxPipelines)
-      vk->vkDestroyPipeline(vk->device(), p.second, nullptr);
-  }
-
-  void HudSimdPerfItem::update(
-          Presenter&                              presenter,
-          dxvk::high_resolution_clock::time_point time) {
-    auto accumulator = snapshotSimdPerf();
-
-    // Sum all zones for total
-    uint64_t totalCycles = 0;
-    for (uint32_t i = 0; i < uint32_t(SimdPerfZone::Count); i++) {
-      m_zoneAccum[i] += accumulator.cycles[i];
-      totalCycles += accumulator.cycles[i];
-    }
-
-    // Convert to microseconds
-    float us = float(totalCycles * m_ticksToMicroseconds);
-    m_dataPoints[m_dataIndex++ % NumDataPoints] = us;
-    m_frameCount++;
-
-    auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(time - m_lastUpdate);
-
-    if (elapsed.count() >= UpdateInterval && m_frameCount) {
-      uint64_t displayTotal = 0u;
-
-      for (uint32_t i = 0; i < uint32_t(SimdPerfZone::Count); i++) {
-        m_zoneDisplay[i] = m_zoneAccum[i] / m_frameCount;
-        displayTotal += m_zoneDisplay[i];
-        m_zoneAccum[i] = 0;
-      }
-
-      float totalUs = float(displayTotal * m_ticksToMicroseconds);
-      m_totalString = str::format(std::fixed, std::setprecision(2), totalUs, " us");
-
-      m_frameCount = 0;
-      m_lastUpdate = time;
-    }
-  }
-
-  HudPos HudSimdPerfItem::render(
-    const Rc<DxvkCommandList>&ctx,
-    const HudPipelineKey&     key,
-    const HudOptions&         options,
-          HudRenderer&        renderer,
-          HudPos              position) {
-    position.y += 16;
-    renderer.drawText(16, position, 0xff40d8ffu, "SIMD:");
-    renderer.drawText(16, { position.x + 60, position.y }, 0xffffffffu, m_totalString);
-
-    position.y += 8;
-
-    if (m_showGraph) {
-      if (!m_dataBuffer) {
-        createResources(ctx);
-      } else {
-        auto allocation = m_dataBuffer->assignStorage(m_dataBuffer->allocateStorage());
-        ctx->track(std::move(allocation));
-      }
-
-      std::memcpy(m_dataBuffer->mapPtr(0), m_dataPoints.data(), m_dataPoints.size() * sizeof(float));
-
-      position.y += 8;
-      HudPos graphPos = { position.x, position.y };
-      HudPos graphSize = { GraphWidth, GraphHeight };
-
-      DxvkDescriptorWrite descriptorWrite;
-      descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-      descriptorWrite.buffer = m_dataBuffer->getSliceInfo(0u, m_dataPoints.size() * sizeof(float));
-
-      uint32_t frameIndex = (m_dataIndex + NumDataPoints - 1) % NumDataPoints;
-
-      RenderPushConstants pushConstants = { };
-      pushConstants.hud = renderer.getPushConstants();
-      pushConstants.x = graphPos.x;
-      pushConstants.y = graphPos.y;
-      pushConstants.w = graphSize.x;
-      pushConstants.h = graphSize.y;
-      pushConstants.frameIndex = frameIndex;
-
-      ctx->cmdBindPipeline(DxvkCmdBuffer::ExecBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS, getPipeline(renderer, key));
-
-      ctx->bindResources(DxvkCmdBuffer::ExecBuffer,
-        m_pipelineLayout, 1u, &descriptorWrite,
-        sizeof(pushConstants), &pushConstants);
-
-      ctx->cmdDraw(4, 1, 0, 0);
-
-      ctx->track(m_dataBuffer, DxvkAccess::Read);
-
-      position.y += graphSize.y + 8;
-    }
-
-    if (m_showBreakdown) {
-      static constexpr std::array<const char*, uint32_t(SimdPerfZone::Count)> zoneNames = {{
-        "matrix", "spirv", "image", "desc",
-        "shader", "pipe", "memory", "misc"
-      }};
-
-      uint32_t shownZones = 0u;
-      for (uint32_t i = 0; i < uint32_t(SimdPerfZone::Count); i++) {
-        if (m_zoneDisplay[i] == 0)
-          continue;
-
-        float zoneUs = float(m_zoneDisplay[i] * m_ticksToMicroseconds);
-        renderer.drawText(16, { position.x + 16, position.y }, 0xffa0a0a0u,
-          str::format(zoneNames[i], " ", std::fixed, std::setprecision(2), zoneUs, " us"));
-        position.y += 16;
-        shownZones += 1u;
-      }
-
-      if (shownZones)
-        position.y += 4;
-    }
-
-    return position;
-  }
-
-  void HudSimdPerfItem::createResources(
-    const Rc<DxvkCommandList>&ctx) {
-    DxvkBufferCreateInfo bufInfo = { };
-    bufInfo.size = NumDataPoints * sizeof(float);
-    bufInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    bufInfo.stages = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    bufInfo.access = VK_ACCESS_SHADER_READ_BIT;
-    bufInfo.debugName = "HUD SIMD data";
-
-    m_dataBuffer = m_device->createBuffer(bufInfo,
-      VK_MEMORY_HEAP_DEVICE_LOCAL_BIT |
-      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-    // Zero-init buffer
-    std::memset(m_dataBuffer->mapPtr(0), 0, bufInfo.size);
-
-    m_pipelineLayout = createPipelineLayout();
-  }
-
-  VkPipeline HudSimdPerfItem::getPipeline(
-          HudRenderer&        renderer,
-    const HudPipelineKey&     key) {
-    auto entry = m_gfxPipelines.find(key);
-
-    if (entry != m_gfxPipelines.end())
-      return entry->second;
-
-    VkPipeline pipeline = createPipeline(renderer, key);
-    m_gfxPipelines.insert({ key, pipeline });
-    return pipeline;
-  }
-
-  VkPipeline HudSimdPerfItem::createPipeline(
-          HudRenderer&        renderer,
-    const HudPipelineKey&     key) {
-    auto vk = m_device->vkd();
-
-    HudSpecConstants specConstants = renderer.getSpecConstants(key);
-    VkSpecializationInfo specInfo = renderer.getSpecInfo(&specConstants);
-
-    VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
-    iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-
-    VkPipelineColorBlendAttachmentState cbAttachment = { };
-    cbAttachment.blendEnable = VK_TRUE;
-    cbAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-    cbAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    cbAttachment.colorBlendOp = VK_BLEND_OP_ADD;
-    cbAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    cbAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    cbAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
-    cbAttachment.colorWriteMask =
-      VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-      VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-
-    util::DxvkBuiltInGraphicsState state = { };
-    state.iaState = &iaState;
-    state.colorFormats[0] = key.format;
-    state.cbAttachment = &cbAttachment;
-
-    state.vs = util::DxvkBuiltInShaderStage(hud_graph_vert, nullptr);
-    state.fs = util::DxvkBuiltInShaderStage(hud_simd_graph_frag, &specInfo);
-
-    return m_device->createBuiltInGraphicsPipeline(m_pipelineLayout, state);
-  }
-
-  const DxvkPipelineLayout* HudSimdPerfItem::createPipelineLayout() {
-    static const std::array<DxvkDescriptorSetLayoutBinding, 1> bindings = {{
-      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT },
-    }};
-
-    return m_device->createBuiltInPipelineLayout(0u,
-      VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-      sizeof(RenderPushConstants), bindings.size(), bindings.data());
-  }
-#endif
 
 }

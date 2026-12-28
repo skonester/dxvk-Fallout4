@@ -9,4 +9,4 @@ option('native_sdl2',  type : 'feature', value : 'auto', description: 'Enable SD
 option('native_xcb',  type : 'feature', value : 'auto', description: 'Enable XCB WSI for DXVK Native')
 option('native_wayland',  type : 'feature', value : 'auto', description: 'Enable Wayland WSI for DXVK Native')
 option('native_sdl3',  type : 'feature', value : 'auto', description: 'Enable SDL3 WSI for DXVK Native')
-option('dxvk_experimental_simd', type : 'boolean', value : false, description: 'Build selected low-risk SIMD experiments')
+option('dxvk_avx2', type : 'boolean', value : true, description: 'Build with AVX2 and FMA. Requires a CPU that supports both')

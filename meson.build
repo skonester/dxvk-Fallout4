@@ -14,7 +14,6 @@ dxvk_is_msvc = cpp.get_argument_syntax() == 'msvc'
 if platform == 'windows' and dxvk_is_msvc
   add_global_arguments('-Dssize_t=intptr_t', language: 'c')
 endif
-dxvk_experimental_simd_args = []
 
 compiler_args = [
   '-msse',
@@ -37,22 +36,20 @@ compiler_args = [
 
 link_args = []
 
-if get_option('dxvk_experimental_simd')
-  if cpu_family not in ['x86', 'x86_64']
-    error('Experimental SIMD is only supported on x86/x86_64 targets.')
+# Applies to all project code. Some inline functions differ between AVX2 and
+# non-AVX2 builds, so mixing flags between source files is not safe.
+if get_option('dxvk_avx2')
+  if cpu_family != 'x86_64'
+    error('AVX2 builds are only supported on x86_64. Use -Ddxvk_avx2=false.')
   endif
 
-  if dxvk_is_msvc
-    dxvk_experimental_simd_args += cpp.get_supported_arguments('/arch:AVX2')
-    dxvk_experimental_simd_args += cpp.get_supported_arguments('/clang:-mfma')
-  else
-    dxvk_experimental_simd_args += cpp.get_supported_arguments('-mavx2')
-    dxvk_experimental_simd_args += cpp.get_supported_arguments('-mfma')
+  avx2_args = dxvk_is_msvc ? [ '/arch:AVX2', '/clang:-mfma' ] : [ '-mavx2', '-mfma' ]
+
+  if not cpp.has_multi_arguments(avx2_args)
+    error('Compiler does not support AVX2. Use -Ddxvk_avx2=false.')
   endif
 
-  if dxvk_experimental_simd_args.length() == 0
-    error('Experimental SIMD requested, but the compiler does not support AVX2 arguments.')
-  endif
+  compiler_args += avx2_args
 endif
 
 if get_option('build_id')
@@ -247,7 +244,6 @@ conf_data = configuration_data()
 conf_data.set('BUILD_COMPILER', cpp.get_id())
 conf_data.set('BUILD_COMPILER_VERSION', cpp.version())
 conf_data.set('BUILD_TARGET', cpu_family)
-conf_data.set('DXVK_SIMD_PERF', get_option('dxvk_experimental_simd') ? 1 : 0)
 dxvk_buildenv = configure_file(
   configuration : conf_data,
   input:  'buildenv.h.in',
