@@ -1558,7 +1558,9 @@ namespace dxvk::hud {
       vk->vkDestroyPipeline(vk->device(), p.second, nullptr);
   }
 
-  void HudSimdPerfItem::update(dxvk::high_resolution_clock::time_point time) {
+  void HudSimdPerfItem::update(
+          Presenter&                              presenter,
+          dxvk::high_resolution_clock::time_point time) {
     auto accumulator = snapshotSimdPerf();
 
     // Sum all zones for total

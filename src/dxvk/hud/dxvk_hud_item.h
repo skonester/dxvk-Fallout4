@@ -821,7 +821,9 @@ namespace dxvk::hud {
 
     ~HudSimdPerfItem();
 
-    void update(dxvk::high_resolution_clock::time_point time) override;
+    void update(
+            Presenter&                              presenter,
+            dxvk::high_resolution_clock::time_point time) override;
 
     HudPos render(
       const Rc<DxvkCommandList>&ctx,
