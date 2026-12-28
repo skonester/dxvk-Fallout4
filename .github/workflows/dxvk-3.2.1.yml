@@ -49,11 +49,99 @@ jobs:
         shell: pwsh
         run: .\build_dx11.ps1
 
-      - name: Upload experimental DLLs
+      - name: Collect DLLs and config
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          Copy-Item build_clang/src/d3d11/d3d11.dll, build_clang/src/dxgi/dxgi.dll, conf/dxvk.conf -Destination artifacts
+
+      - name: Upload experimental DLLs and config
         uses: actions/upload-artifact@v4
         with:
           name: dxvk-fo4-3.2.1-windows-${{ github.sha }}
-          path: |
-            build_clang/src/d3d11/d3d11.dll
-            build_clang/src/dxgi/dxgi.dll
+          path: artifacts/*
           if-no-files-found: error
+
+  build-legacy:
+    name: Legacy D3D11/DXGI (DXVK 2.6.2, older GPUs and CPUs)
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout legacy branch
+      uses: actions/checkout@v4
+      with:
+        ref: dxvk-2.6.2-legacy
+        submodules: recursive
+        fetch-depth: 0
+
+    - name: Setup glslangValidator
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/HansKristian-Work/vkd3d-proton-ci/main/glslangValidator.exe" -OutFile "glslangValidator.exe"
+        Write-Output "$pwd" | Out-File -FilePath "${Env:GITHUB_PATH}" -Append
+
+    - name: Setup Meson
+      shell: pwsh
+      run: pip install meson ninja
+
+    - name: Build
+      shell: pwsh
+      run: .\build_dx11.ps1
+
+    - name: Prepare artifacts
+      shell: pwsh
+      run: |
+        mkdir artifacts\x64
+        Get-ChildItem -Path build_clang\src -Include *.dll,*.pdb -Recurse | Copy-Item -Destination (Join-Path -Path (pwd) -ChildPath artifacts\x64)
+        Copy-Item -Path conf\dxvk.conf -Destination artifacts\x64
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: dxvk-fo4-legacy-2.6.2-windows-${{ github.sha }}
+        path: artifacts\*
+        if-no-files-found: error
+
+  publish-prerelease:
+    name: Publish pre-release
+    needs: [build-d3d11-dxgi, build-legacy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download 3.2.1 build
+      uses: actions/download-artifact@v4
+      with:
+        name: dxvk-fo4-3.2.1-windows-${{ github.sha }}
+        path: release/current
+
+    - name: Download legacy build
+      uses: actions/download-artifact@v4
+      with:
+        name: dxvk-fo4-legacy-2.6.2-windows-${{ github.sha }}
+        path: release/legacy
+
+    - name: Package release assets
+      run: |
+        (cd release/current && zip ../../dxvk-fo4.zip d3d11.dll dxgi.dll dxvk.conf)
+        (cd release/legacy/x64 && zip ../../../dxvk-fo4-legacy.zip d3d11.dll dxgi.dll dxvk.conf)
+
+    - name: Publish pre-release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: fo4-test-${{ github.run_number }}
+        name: "Test build ${{ github.run_number }} (DXVK 3.2.1 and legacy 2.6.2)"
+        target_commitish: ${{ github.sha }}
+        prerelease: true
+        fail_on_unmatched_files: true
+        body: |
+          Test builds for Fallout 4. Copy `d3d11.dll`, `dxgi.dll` and `dxvk.conf` into the folder that contains `Fallout4.exe`, and keep a backup of the old files.
+
+          - `dxvk-fo4.zip`: DXVK 3.2.1. Needs a recent Vulkan 1.4 graphics driver and a CPU with AVX2.
+          - `dxvk-fo4-legacy.zip`: DXVK 2.6.2 with the same frame governor, for AMD RX 400/500, Vega and RX 5000/6000 cards on Windows, and for CPUs without AVX2. Needs a Vulkan 1.3 driver.
+
+          Not sure which one you need? See [GPU Support](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#gpu-support).
+        files: |
+          dxvk-fo4.zip
+          dxvk-fo4-legacy.zip
