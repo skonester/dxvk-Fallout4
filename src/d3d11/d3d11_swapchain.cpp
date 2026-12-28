@@ -99,6 +99,13 @@ namespace dxvk {
     if (this_thread::isInModuleDetachment())
       return;
 
+    // The governor is owned by the swap chain, so the
+    // context must not use it for any subsequent draws
+    { auto immediateContext = m_parent->GetContext();
+      auto immediateContextLock = immediateContext->LockContext();
+      immediateContext->EndDrawGovernorFrame(nullptr, 0u);
+    }
+
     m_presenter->setFrameGovernor(nullptr);
     m_dxgiDevice->GetReflexDevice()->UnregisterSwapChain(this);
 
