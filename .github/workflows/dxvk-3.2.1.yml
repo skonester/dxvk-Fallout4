@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build-d3d11-dxgi:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout source and pinned dependencies
         uses: actions/checkout@v4
@@ -74,7 +74,7 @@ jobs:
 
   build-legacy:
     name: Legacy D3D11/DXGI (DXVK 2.6.2, older GPUs and CPUs)
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
     - name: Checkout legacy branch

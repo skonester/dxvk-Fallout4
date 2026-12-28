@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: D3D11/DXGI (AVX2)
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
     - name: Checkout code
@@ -51,7 +51,7 @@ jobs:
 
   build-legacy:
     name: Legacy D3D11/DXGI (DXVK 2.6.2, older GPUs and CPUs)
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
     - name: Checkout legacy branch
